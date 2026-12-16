@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from aws_lambda.video_builder.manifest import (PRODUCTS, build_index, build_manifest_fragment, versioned_still_key,
+from aws_lambda.video_builder.manifest import (PASSTHROUGH, PRODUCTS, build_index, build_manifest_fragment, versioned_still_key,
                                                versioned_video_key)
 from aws_lambda.video_builder.schema.validate import validate
 
@@ -98,7 +98,8 @@ def check_documents(docs):
         products = parsed["index.json"].get("products") if isinstance(parsed["index.json"], dict) else None
         if isinstance(products, list):
             ids = [p.get("id") for p in products if isinstance(p, dict)]
-            missing = [p["id"] for p in PRODUCTS if p["id"] not in ids]
+            # Pass-through products came after contract-v1 (2026-12-15); an index may lack them.
+            missing = [p["id"] for p in PRODUCTS if p["id"] not in ids and p["id"] not in PASSTHROUGH]
             if missing:
                 errors.append("index.json: products lack " + ", ".join(missing))
     if not TIME_RE.match(docs.get("image_times.txt", b"").decode("utf-8", "replace")):

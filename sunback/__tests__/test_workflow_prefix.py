@@ -74,6 +74,7 @@ def test_rest_of_the_workflow_is_unchanged():
     assert [s.get("name") or s.get("uses") for s in doc["jobs"]["run-task"]["steps"]] == [
         "Refuse a staging prefix on a scheduled run",
         "Check out repository", "Install sunback package from checked out code",
+        "Install the canonical fastRHEF build",
         "Configure AWS credentials for OIDC", "Execute the script", "Daily Filter Lab (SB-16)"]
     assert doc["jobs"]["run-task"]["needs"] == "gate"
     assert doc["jobs"]["run-task"]["if"] == "needs.gate.outputs.run == 'true'"
