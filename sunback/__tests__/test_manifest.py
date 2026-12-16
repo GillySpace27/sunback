@@ -4,10 +4,11 @@ import json
 from aws_lambda.video_builder.manifest import build_manifest_fragment, PRODUCTS
 
 
-def test_products_list_is_twelve_cards():
+def test_products_list_is_the_seventeen_cards():
     ids = [p["id"] for p in PRODUCTS]
     assert ids == ["rainbow", "171", "193", "211", "304", "335", "94", "131",
-                   "1600", "1700", "composite_uv", "dem"]
+                   "1600", "1700", "composite_uv", "dem",
+                   "lasco_c2", "lasco_c3", "ccor1", "hmi_ic", "hmi_b"]
 
 
 def test_fragment_has_all_asset_keys():

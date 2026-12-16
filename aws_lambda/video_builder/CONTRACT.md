@@ -39,9 +39,18 @@ strings without leading zeros.
 | `1700` | AIA 1700 Å (UV) | AIA single channel |
 | `composite_uv` | Composite (1700/1600/304) | composite |
 | `dem` | Temperature map (DEM) | isothermal temperature map |
+| `lasco_c2` | LASCO C2 coronagraph | pass-through (SOHO/LASCO quick-look JPEG) |
+| `lasco_c3` | LASCO C3 coronagraph | pass-through (SOHO/LASCO quick-look JPEG) |
+| `ccor1` | CCOR-1 coronagraph | pass-through (NOAA SWPC quick-look JPEG) |
+| `hmi_ic` | HMI continuum | pass-through (NASA/SDO latest JPEG) |
+| `hmi_b` | HMI magnetogram | pass-through (NASA/SDO latest JPEG) |
 
-`manifest.AIA_IDS` lists the nine single-channel ids. Every image is RHEF
-processed: a visualization, not a calibrated radiance.
+`manifest.AIA_IDS` lists the nine single-channel ids. Every AIA-derived image is
+RHEF processed: a visualization, not a calibrated radiance. The pass-through ids
+(`manifest.PASSTHROUGH`, written by `sunback/putter/passthrough.py`) are the
+mission teams' own quick-look JPEGs, unfiltered and unintegrated: their
+fragments carry `integration` `{"frames": 1, "method": "none"}` and their own
+`credit`.
 
 ## Fixed keys (rewritten in place)
 

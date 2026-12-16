@@ -89,6 +89,14 @@ jobs:
       - name: Install sunback package from checked out code
         run: pip install .
 
+      # The hand-built image carries PyPI sunkit-image (the original rhef kernel). Swap in the
+      # canonical fastRHEF build (SU-13: sunkit-image#324 + #325, ~10x on rhef) and fail the
+      # run rather than publish from any other build.
+      - name: Install the canonical fastRHEF build
+        run: |
+          pip install --no-deps "sunkit-image @ git+https://github.com/GillySpace27/sunkit-image.git@41e89767fc8dbd0c3799d2e3aaaf87419c67fdfd"
+          python -c "import importlib.metadata as m; v = m.version('sunkit-image'); assert v == '0.1.dev308+g41e89767f', v; print('sunkit-image', v)"
+
       - name: Configure AWS credentials for OIDC
         id: aws-creds
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
