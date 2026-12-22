@@ -101,6 +101,10 @@ def run_server_github(delay=180, debug=True, do_one="rainbow", stop=True):
     publish_raw_views(p.fits_directory(), tempfile.mkdtemp(prefix="sunback_raw_"), settings=settings)
     # SB-17: the integrated FITS behind each AIA still, fits/aia_<id>_latest.fits.gz; same contract.
     publish_integrated_fits(p.fits_directory(), tempfile.mkdtemp(prefix="sunback_fits_"), settings=settings)
+    # NRT Phase 1: LASCO C2/C3, CCOR-1 and HMI stills passed through as their teams render
+    # them, uploaded only when the source changed; same contract: logs and carries on.
+    from sunback.putter.passthrough import publish_passthrough
+    publish_passthrough(tempfile.mkdtemp(prefix="sunback_passthrough_"), settings=settings)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,12 @@ PRODUCTS = [
     {"id": "1700", "label": "AIA 1700 Å (UV)"},
     {"id": "composite_uv", "label": "Composite (1700/1600/304)"},
     {"id": "dem", "label": "Temperature map (DEM)"},
+    # NRT Phase 1 (2026-12-15): pass-through stills, served as their teams render them.
+    {"id": "lasco_c2", "label": "LASCO C2 coronagraph"},
+    {"id": "lasco_c3", "label": "LASCO C3 coronagraph"},
+    {"id": "ccor1", "label": "CCOR-1 coronagraph"},
+    {"id": "hmi_ic", "label": "HMI continuum"},
+    {"id": "hmi_b", "label": "HMI magnetogram"},
 ]
 
 _LABELS = {p["id"]: p["label"] for p in PRODUCTS}
@@ -58,6 +64,30 @@ def manifest_key(product_id):
 # SU-18: the credit line of heliosoftware/spec/attribution.json ("credit"), the same words as
 # CREDIT in sunback/putter/AwsPutter.py (bound by sunback/__tests__/test_provenance_keys.py).
 CREDIT = "Imagery courtesy of NASA/SDO and the AIA science team."
+
+# Pass-through products (sunback/putter/passthrough.py): no RHEF, no integration, their own credit
+# and source lines. Every other product takes CREDIT and AIA_SOURCE.
+_LASCO = ("Imagery courtesy of the SOHO/LASCO consortium. SOHO is a project of international "
+          "cooperation between ESA and NASA.", "SOHO/LASCO realtime quick-look JPEG, unfiltered")
+PASSTHROUGH = {
+    "lasco_c2": _LASCO,
+    "lasco_c3": _LASCO,
+    "ccor1": ("Imagery courtesy of NOAA SWPC (GOES-19 CCOR-1).",
+              "NOAA SWPC CCOR-1 quick-look JPEG, unfiltered"),
+    "hmi_ic": ("Imagery courtesy of NASA/SDO and the HMI science team.",
+               "NASA/SDO/HMI latest 1024 JPEG, unfiltered"),
+    "hmi_b": ("Imagery courtesy of NASA/SDO and the HMI science team.",
+              "NASA/SDO/HMI latest 1024 JPEG, unfiltered"),
+}
+AIA_SOURCE = "NASA/SDO/AIA synoptic NRT via JSOC; RHEF (Gilly and Cranmer 2025)"
+
+
+def credit_for(product_id):
+    return PASSTHROUGH.get(product_id, (CREDIT,))[0]
+
+
+def source_for(product_id):
+    return PASSTHROUGH.get(product_id, (None, AIA_SOURCE))[1]
 
 
 def fits_key(product_id):

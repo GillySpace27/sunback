@@ -147,6 +147,9 @@
     ["1600","AIA 1600 Å (UV)"], ["1700","AIA 1700 Å (UV)"],
     ["composite_uv","Composite (1700/1600/304)"],
     ["dem","Temperature map (DEM)"],
+    ["lasco_c2","LASCO C2 coronagraph"], ["lasco_c3","LASCO C3 coronagraph"],
+    ["ccor1","CCOR-1 coronagraph"],
+    ["hmi_ic","HMI continuum"], ["hmi_b","HMI magnetogram"],
   ];
   const TSCAN_KEY = "video/rhef_tscan.mp4";
   const u = (key, v) => BUCKET + key + (v ? "?v=" + encodeURIComponent(v) : "");

@@ -27,7 +27,7 @@ USER_AGENT = "sunback-client"
 # entries), copied because the wheel does not ship aws_lambda. Bound to the
 # canonical list by sunback/__tests__/test_client.py.
 PRODUCT_IDS = ("rainbow", "171", "193", "211", "304", "335", "94", "131", "1600", "1700",
-               "composite_uv", "dem")
+               "composite_uv", "dem", "lasco_c2", "lasco_c3", "ccor1", "hmi_ic", "hmi_b")
 
 
 def manifest_key(product_id):

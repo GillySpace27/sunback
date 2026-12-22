@@ -52,7 +52,8 @@ def composite_ids():
 def catalog_problems(products, served_channels, serve_waves, composite_only, page_ids):
     """Every disagreement between the copies, as one sentence each ([] means none)."""
     ids = [p["id"] for p in products if "kind" not in p]
-    served = set(served_channels.values()) | composite_ids()
+    from sunback.putter.passthrough import SOURCES
+    served = set(served_channels.values()) | composite_ids() | set(SOURCES)
     problems = []
     for pid in sorted(set(ids) - served):
         problems.append(f"PRODUCTS id {pid!r} is never uploaded by the reducer (serve_keys)")

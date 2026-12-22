@@ -37,7 +37,9 @@ from .frame_queue import (
 from .manifest import (
     IMMUTABLE,
     INDEX_EXTRA_KEYS,
-    CREDIT,
+    PASSTHROUGH,
+    credit_for,
+    source_for,
     AIA_IDS,
     INDEX_KEY,
     PRODUCTS,
@@ -121,13 +123,13 @@ def _mp4_metadata_args(product, seq, n_frames, integration, stamp=None):
     info = {"product": product, "first": _iso(compact_stamp(seq[0])),
             "through": _iso(compact_stamp(seq[-1])), "slots": len(seq), "frames": n_frames,
             "fps": FPS, "cadence_s": GRID_CADENCE_S, "integration": integration or {},
-            "source": "NASA/SDO/AIA synoptic NRT via JSOC; RHEF (Gilly and Cranmer 2025)"}
+            "source": source_for(product)}
     args = []
     if stamp and _STAMP_RE.fullmatch(stamp):
         args += ["-metadata", "comment=" + stamp]
     args += ["-metadata", "sunback_provenance=" + json.dumps(info, separators=(",", ":")),
              "-metadata", "creation_time=" + _iso(compact_stamp(seq[-1])),
-             "-metadata", "description=" + CREDIT]
+             "-metadata", "description=" + credit_for(product)]
     return args
 
 
@@ -294,7 +296,7 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
     age, through = _last_build(product, prefix)
     if age is None or through is None or age >= BUILD_THROTTLE_S:
         with tempfile.TemporaryDirectory() as workdir:
-            video_path, frame_count = _build_video(product, queue, workdir, _integration(),
+            video_path, frame_count = _build_video(product, queue, workdir, _integration_for(product),
                                                    (meta or {}).get("rhef_stamp"))
             through = compact_stamp(seq[-1])
             args = {"ACL": "public-read", "ContentType": "video/mp4",
@@ -313,7 +315,7 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
         product,
         updated=_iso(obstime),
         frame_count=frame_count,
-        integration=_integration(),
+        integration=_integration_for(product),
         video_v=versioned_video_key(product, through),
         still_v=still_v,
         through=_iso(through),
@@ -321,7 +323,7 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
         obs_end=(meta or {}).get("obs_end") or None,
         raw1k=_raw_view(product, prefix),
         rhef=_valid_stamp((meta or {}).get("rhef_stamp")),
-        credit=CREDIT,
+        credit=credit_for(product),
         fits=fits,
         fits_bytes=fits_bytes,
     )
@@ -333,6 +335,11 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
     )
     _write_index(prefix)
     return fragment
+
+
+def _integration_for(product):
+    """Pass-through stills are single agency frames, never integrated."""
+    return {"frames": 1, "method": "none"} if product in PASSTHROUGH else _integration()
 
 
 def _integration():
