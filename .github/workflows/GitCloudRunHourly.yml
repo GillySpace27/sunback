@@ -94,6 +94,12 @@ jobs:
       # run rather than publish from any other build.
       - name: Install the canonical fastRHEF build
         run: |
+          # The python:3.12-slim image has no git, and pip needs it for a git+ URL. Installed
+          # here until the sunback-ci image carries git (2026-12-22: the 06:00 UTC run failed
+          # on "Cannot find command 'git'").
+          id -u
+          command -v git >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates; }
+          git --version
           pip install --no-deps "sunkit-image @ git+https://github.com/GillySpace27/sunkit-image.git@41e89767fc8dbd0c3799d2e3aaaf87419c67fdfd"
           python -c "import importlib.metadata as m; v = m.version('sunkit-image'); assert v == '0.1.dev308+g41e89767f', v; print('sunkit-image', v)"
 
