@@ -25,16 +25,6 @@ jobs:
           pip install .
           pip install pytest==9.1.1 ruff==0.15.20
 
-      # TEMPORARY PROBE (removed in the next commit): proves the reducer's git + fastRHEF
-      # install step works in this same image. Nothing is published.
-      - name: Probe the reducer install step
-        run: |
-          id -u
-          command -v git >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates; }
-          git --version
-          pip install --no-deps "sunkit-image @ git+https://github.com/GillySpace27/sunkit-image.git@41e89767fc8dbd0c3799d2e3aaaf87419c67fdfd"
-          python -c "import importlib.metadata as m; v = m.version('sunkit-image'); assert v == '0.1.dev308+g41e89767f', v; print('sunkit-image', v)"
-
       - name: Unit tests
         run: python -m pytest -q
 
