@@ -58,7 +58,7 @@ fragments carry `integration` `{"frames": 1, "method": "none"}` and their own
 |---|---|---|---|---|---|
 | `1k/rhef_<id>_1k.png` | reducer (`AwsPutter`) | `image/png` | none | user metadata `obstime` (ISO UTC); its upload fires the Lambda | Heliogram 0.6 and older, `sunback-run` (lists `1k/`), the Lambda |
 | `thumb/rhef_<id>_thumb.png` | reducer | `image/png` | none | 512 x 512 | landing page |
-| `video/rhef_<id>_1k.mp4` | Lambda | `video/mp4` | none | 48 h timelapse; user metadata `through` (compact stamp of the newest frame) | landing page, Heliogram 0.6 and older |
+| `video/rhef_<id>_1k.mp4` | Lambda | `video/mp4` | none | 4-day timelapse; user metadata `through` (compact stamp of the newest frame) | landing page, Heliogram 0.6 and older |
 | `video/rhef_tscan.mp4` | reducer | `video/mp4` | none | DEM temperature scan, not a timelapse | landing page (`dem` card) |
 | `manifest/<id>.json` | Lambda | `application/json` | `no-cache` | one fragment, schema below | landing page, Heliogram fallback |
 | `manifest/index.json` | Lambda | `application/json` | `public, max-age=300` | every fragment, schema below | Heliogram 0.7+, R2 mirror |
@@ -70,6 +70,12 @@ fragments carry `integration` `{"frames": 1, "method": "none"}` and their own
 | `fits/aia_<id>_latest.fits.gz` | reducer (`fits_handoff.publish_integrated_fits`, after the runner) | `application/gzip` | `no-cache` | SB-17, AIA singles only: gzipped FITS, empty primary plus the integrated frame (before any filter) with its full header (`T_REC`, `TINT_*`, WCS). Latest only, rewritten in place each run; no versioned copy. Not under `1k/` | gilly.space Download FITS and Open in HelioFITS Studio buttons (Website handoff) |
 | `overlay/grid_1k.png` | reducer (`grid_overlay.publish_grid_overlay`, after the runner) | `image/png` | `no-cache` | SB-15: transparent RGBA, the same pixel size as the 1k stills; Stonyhurst grid every 15 degrees and the limb, drawn from the integrated 171 FITS's WCS. Lines up with the AIA singles whose geometry matches 171 (the reducer logs any wave that does not). Not under `1k/`, so it never fires the Lambda | gilly.space Grid toggle (Website handoff, not built yet) |
 | `manifest/overlay.json` | reducer, with the overlay | `application/json` | `no-cache` | `{"key": "overlay/grid_1k.png", "updated": ISO UTC upload time, "source_id": "171"}`; the Lambda copies it into the index as `overlay_grid` | the Lambda (`INDEX_EXTRA_KEYS`) |
+
+**Movie length.** A movie is a grid of 20-minute slots, one video frame each at 18 fps,
+ending at `through`: at most `FRAME_WINDOW` slots (288, 4 days; 144, 48 h, before the
+window change). It is shorter while the queue fills. The window is configuration, not
+a field: a reader takes the slot count from the clip (duration x 18) and never assumes
+it, as Heliogram's `SolarTime.slots(duration:)` does.
 
 ## Versioned keys (written once, never rewritten)
 
@@ -85,8 +91,8 @@ repository (SB-7 records it).
 
 ## Not part of the contract
 
-- `frames/<id>/<YYYYMMDDTHHMMSS>_1k.png`: the Lambda's 48 h queue, pruned after
-  about 49 h. No reader may depend on it.
+- `frames/<id>/<YYYYMMDDTHHMMSS>_1k.png`: the Lambda's 4-day queue, pruned after
+  about 97 h. No reader may depend on it.
 - `staging/...`: a manual staging run (SB-5) writes the same key names under
   this prefix. Nothing reads it.
   A staging run is `gh workflow run GitCloudRunHourly.yml --ref <branch> -f prefix=staging/`
@@ -105,9 +111,9 @@ Built by `build_manifest_fragment`, checked by `validate_fragment`
 | `label` | string | yes | display label |
 | `thumb` | string | yes | key of the 512 x 512 thumbnail |
 | `img1k` | string | yes | key of the 1k still |
-| `video` | string | yes | key of the fixed 48 h video |
+| `video` | string | yes | key of the fixed 4-day video |
 | `updated` | string | yes | ISO UTC (`YYYY-MM-DDTHH:MM:SSZ`) observation time of the newest still |
-| `frame_count` | integer | yes | distinct frames in the 48 h video |
+| `frame_count` | integer | yes | distinct frames in the video (at most its slot count) |
 | `integration` | object | yes | `frames` (integer) and `method` (string), from the Lambda environment |
 | `video_v` | string | no | key of the immutable copy of the current video |
 | `still_v` | string | no | key of the immutable copy of the newest still |

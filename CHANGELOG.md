@@ -6,6 +6,9 @@ reconstructed by SB-12 from git tags, tag commit subjects and PyPI upload dates
 
 ## Unreleased
 
+- Video builder: the timelapse window goes from 48 hours to 4 days (`FRAME_WINDOW` 288,
+  `PRUNE_WINDOW_S` 349200, Lambda timeout 300 s). It takes effect only when Gilly updates
+  the live Lambda configuration (aws_lambda/video_builder/README.md).
 - Runner: in run mode (the wallpaper client, `sunback-serve`) a failed batch now waits
   30 seconds and is retried, up to 10 retries in a row, then the last error is re-raised
   and the process exits with it (Gilly's decision on Q14, 2026-10-02). Debug mode, which

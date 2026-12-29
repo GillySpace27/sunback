@@ -14,9 +14,9 @@ What `sun-video-builder` runs (us-east-2, python3.12, handler
 - Thumbnails are 512 x 512 (`THUMB_PX` in `sunback/putter/AwsPutter.py`); the
   reducer writes them, this Lambda does not.
 - Per invocation: copy the still to `frames/<id>/<YYYYMMDDTHHMMSS>_1k.png`;
-  prune frames more than `PRUNE_WINDOW_S` (49 h) older than the newest; snap
-  the queue to a `GRID_CADENCE_S` (1200 s) grid of at most `FRAME_WINDOW` (144)
-  slots, holding the previous frame through gaps; re-encode at most every
+  prune frames more than `PRUNE_WINDOW_S` (97 h) older than the newest; snap
+  the queue to a `GRID_CADENCE_S` (1200 s) grid of at most `FRAME_WINDOW` (288)
+  slots (4 days, 16 s at 18 fps), holding the previous frame through gaps; re-encode at most every
   `BUILD_THROTTLE_S` (7200 s) at `VIDEO_FPS` (18 fps); write
   `manifest/<id>.json`; rebuild `manifest/index.json`.
 - Keys written, all public-read. Fixed keys, exactly as before:
@@ -73,6 +73,30 @@ bucket notification. Every real deploy and rollback needs Gilly's explicit yes.
 reads. Changing an environment value is a separate, Gilly-approved
 `aws lambda update-function-configuration`; new behaviour defaults correctly in
 code instead.
+
+### Changing the movie window (`FRAME_WINDOW`, `PRUNE_WINDOW_S`)
+
+The live environment overrides the code defaults, so merging or deploying code does
+not change the window. Gilly applies it, after `deploy_code.py --plan` shows only
+`FRAME_WINDOW` and `PRUNE_WINDOW_S` as env drift (the command replaces the whole
+environment with `lambda_env.json`):
+
+```bash
+aws lambda update-function-configuration --region us-east-2 \
+  --function-name sun-video-builder --timeout 300 \
+  --environment "$(python3 -c 'import json; print(json.dumps({"Variables": json.load(open("aws_lambda/video_builder/lambda_env.json"))}))')"
+```
+
+The timeout goes up in the same command: encode and download time grow with the
+window. Measured from object times over the 7 days to 2026-12-29, a 48 h rebuild took
+26 to 58 s; twice that is up to about 116 s (estimated), too close to the old 120 s.
+`/tmp` holds every frame plus the movie: up to about 860 MB for 4 days (estimated from
+the stored stills), inside the 1024 MB `deploy.sh` asks for. Confirm both live values
+with `aws lambda get-function-configuration` first.
+
+Nothing is backfilled: the queue holds about 49 h at the switch, so each movie grows
+from 2 to 4 days over the next two days. Going back to 48 h is the same command with
+the old two values; the next trigger then prunes the older frames.
 
 The ffmpeg layer is pinned by `layer/ffmpeg.lock` (sha256 of the binary):
 `python aws_lambda/video_builder/layer/build_layer.py --verify-only`.

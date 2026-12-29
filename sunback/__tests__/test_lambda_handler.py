@@ -92,8 +92,9 @@ def test_recent_video_is_not_re_encoded(lam):
 
 def test_frames_older_than_the_window_are_pruned(lam):
     handler, fake, _ = lam
-    old = (datetime(2026, 9, 28, 12, tzinfo=timezone.utc) - timedelta(hours=50)).strftime("%Y%m%dT%H%M%S")
-    kept = (datetime(2026, 9, 28, 12, tzinfo=timezone.utc) - timedelta(hours=1)).strftime("%Y%m%dT%H%M%S")
+    old = (datetime(2026, 9, 28, 12, tzinfo=timezone.utc) - timedelta(hours=98)).strftime("%Y%m%dT%H%M%S")
+    # 50 h old was past the 48 h window; the 4-day window keeps it
+    kept = (datetime(2026, 9, 28, 12, tzinfo=timezone.utc) - timedelta(hours=50)).strftime("%Y%m%dT%H%M%S")
     for stamp in (old, kept):
         fake.put_object(Bucket="the-sun-now", Key=f"frames/171/{stamp}_1k.png", Body=PNG_BYTES)
     handler.handler(s3_event(STILL), None)

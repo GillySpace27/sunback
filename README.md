@@ -20,7 +20,7 @@ Solar Background Updater
 
 
 > **Looking for the desktop wallpaper?** `sunback-run` has been superseded by
-> [Heliogram](https://gilly.space/heliogram/), a Mac app that plays the last 48 hours
+> [Heliogram](https://gilly.space/heliogram/), a Mac app that plays the last 4 days
 > of the Sun as your desktop picture, a screen saver or a wall. `sunback-run` is no
 > longer supported and has been retired; in releases after 0.6.17.3 the command only
 > prints this notice.
@@ -81,7 +81,7 @@ those systems.
 
 ## For planetariums
 
-`sunback-dome` turns the 48-hour Sun movies into square domemaster (fisheye)
+`sunback-dome` turns the 4-day Sun movies into square domemaster (fisheye)
 MP4s with the solar disk at the zenith, for a planetarium's own player. The
 filtering (RHEF) is done centrally by this pipeline; the projection runs on the
 planetarium's machine, which needs `ffmpeg` installed.

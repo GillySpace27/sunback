@@ -1,4 +1,4 @@
-"""Tests for the Lambda video-builder's 48h sliding-window frame queue."""
+"""Tests for the Lambda video-builder's 4-day sliding-window frame queue."""
 
 import pytest
 

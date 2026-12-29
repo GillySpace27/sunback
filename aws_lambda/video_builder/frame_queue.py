@@ -1,4 +1,4 @@
-"""Pure helpers for the 48h sliding-window video frame queue.
+"""Pure helpers for the 4-day sliding-window video frame queue.
 
 Frame objects live in S3 under ``frames/<product>/<YYYYMMDDTHHMMSS>_1k.png``.
 These functions decide ordering and pruning; all S3 I/O lives in the handler.
@@ -56,7 +56,7 @@ def select_stale_frames(keys, window_s):
     return [k for dt, k in items if dt < cutoff]
 
 
-def build_grid_sequence(frame_keys, cadence_s=1200, max_slots=144):
+def build_grid_sequence(frame_keys, cadence_s=1200, max_slots=288):
     """Snap frames onto a uniform time grid for a steady-cadence video.
 
     Builds slots every ``cadence_s`` seconds ending at the newest frame (at most

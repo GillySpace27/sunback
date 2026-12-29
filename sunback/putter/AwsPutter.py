@@ -255,7 +255,7 @@ class AwsPutter(Putter):
         self.settings = NrtSettings.from_env()
         logger.info(" V Uploading PNGs to s3://{}/{}...".format(self.settings.bucket, self.settings.prefix))
         # NOTE: do NOT empty the bucket. The Lambda video-builder maintains the
-        # frames/ queue and video/ outputs there; wiping would destroy the 48h
+        # frames/ queue and video/ outputs there; wiping would destroy the 4-day
         # sliding window every run. The reducer only overwrites its own keys.
         # self.empty_the_bucket()   # <-- intentionally disabled (see spec)
         # obstime stamps the 1k stills so the Lambda can order the video queue.
@@ -268,7 +268,7 @@ class AwsPutter(Putter):
     def __upload_tscan_video(self):
         """Upload the DEM temperature-scan video to a stable key for the DEM card.
 
-        This is a pre-rendered scan over temperature (not a 48h timelapse), so it
+        This is a pre-rendered scan over temperature (not a 4-day timelapse), so it
         bypasses the Lambda and is uploaded directly, overwriting each run.
         """
         import glob
@@ -341,7 +341,7 @@ class AwsPutter(Putter):
         """Upload one served still as 1k/rhef_<id>_1k.png + a THUMB_PX (512) square thumb.
 
         The 1k still upload is what fires the Lambda video-builder; obstime
-        metadata (upload time) lets the Lambda order the 48h frame queue.
+        metadata (upload time) lets the Lambda order the 4-day frame queue.
         """
         product_id = serve_id_for_local_png(root_path)
         if product_id is None:

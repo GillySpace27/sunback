@@ -1,4 +1,4 @@
-"""sunback-dome (SB-21, v1): the 48-hour Sun movies as domemaster files for a planetarium.
+"""sunback-dome (SB-21, v1): the 4-day Sun movies as domemaster files for a planetarium.
 
 Lives in sunback/client, not sunback/run as the task file planned: importing
 sunback.run loads the research runner and numpy, and this tool is stdlib only.
@@ -6,7 +6,7 @@ sunback.run loads the research runner and numpy, and this tool is stdlib only.
 Division of work (Gilly's default, 2026-10-15): the RHEF filtering stays central,
 in the sunback pipeline, and the planetarium does the projection on its own
 machine. This command runs there: it reads manifest/index.json, downloads the
-already-filtered 48-hour 1k movies, reprojects each to a square domemaster
+already-filtered 4-day 1k movies, reprojects each to a square domemaster
 (fisheye, the solar disk at the zenith) with ffmpeg, adds a caption, and writes
 an .m3u playlist the dome's player can loop. The other reading of the owner wish
 (the planetarium's hardware running RHEF itself) is left as an option for Gilly.
@@ -120,7 +120,7 @@ def one_pass(products, out, base_url, size, fov, caption, work):
 
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    ap = argparse.ArgumentParser(prog="sunback-dome", description="The 48-hour Sun movies as domemaster MP4s.")
+    ap = argparse.ArgumentParser(prog="sunback-dome", description="The 4-day Sun movies as domemaster MP4s.")
     ap.add_argument("--product", action="append", choices=fetch.PRODUCT_IDS,
                     help="channel; repeat for several (default rainbow)")
     ap.add_argument("--out", type=Path, default=Path("."), help="output folder (default here)")
