@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Sun, right now · gilly.space</title>
-<meta name="description" content="Near-real-time images of the Sun from NASA's SDO/AIA, radially normalized with RHE to reveal the faint corona. Updated every 20 minutes, with 48-hour timelapse videos.">
+<meta name="description" content="Near-real-time images of the Sun from NASA's SDO/AIA, radially normalized with RHE to reveal the faint corona. Updated every 20 minutes, with 4-day timelapse videos.">
 <link rel="canonical" href="https://gilly.space/sun.html">
 <script>
   (function () {
@@ -85,7 +85,7 @@
       Near-real-time views of the Sun from NASA's SDO/AIA, radially normalized with my
       <a href="https://github.com/sunpy/sunkit-image" target="_blank" rel="noopener">RHE</a>
       method to pull the faint corona into view. Tap any image for a full-size still or a
-      48-hour timelapse. <a href="#about-sun">More about these images ↓</a>
+      4-day timelapse. <a href="#about-sun">More about these images ↓</a>
     </p>
 
     <div id="suntimes" class="sun-times" aria-live="polite">
@@ -118,7 +118,7 @@
       <p>
         A note on what you're seeing: each still is the <b>median of the three most recent exposures</b>
         (taken a few minutes apart), which removes cosmic-ray hits and speckle for a cleaner image.
-        Each <b>timelapse video</b> is the most recent 48 hours, three frames per hour. The
+        Each <b>timelapse video</b> is the most recent 4 days, three frames per hour. The
         <b>Rainbow</b> tile is a false-color composite of several channels; the
         <b>Temperature map</b> is a differential-emission-measure reconstruction whose “T-scan”
         video sweeps through temperature rather than time.
@@ -243,7 +243,7 @@
             <h3>${label}</h3>
             <div class="sun-links">
               <a href="${u(m.img1k,v)}" target="_blank" rel="noopener">Full size</a>
-              <button onclick="openLB('video', ${idx})">&#9658; 48 h</button>
+              <button onclick="openLB('video', ${idx})">&#9658; 4 days</button>
               ${id==="dem" ? `<button class="ghost" onclick="openTscan('${u(TSCAN_KEY,v)}')">&#9658; T-scan</button>` : ""}
             </div>
           </div>`;

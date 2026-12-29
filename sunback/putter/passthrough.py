@@ -5,7 +5,7 @@ No RHEF or any other filter is applied: these are pass-through products, and the
 credit line in manifest.py CREDITS names the source. Each run downloads every
 source, and uploads 1k/rhef_<id>_1k.png (the Lambda trigger) and the thumb only
 when the source's ETag differs from the one stored on the current 1k still, so
-an unchanged source never adds a duplicate frame to the 48 h queue.
+an unchanged source never adds a duplicate frame to the 4-day queue.
 
 `obstime` is the upload time, as for the AIA stills (CONTRACT.md); the source's
 own Last-Modified goes under `src_modified`. Never raises: a source failing must

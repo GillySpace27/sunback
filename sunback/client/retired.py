@@ -10,7 +10,7 @@ HELIOGRAM_URL = "https://gilly.space/heliogram/"
 
 NOTICE = f"""\
 sunback-run has been superseded by Heliogram, a Mac app that plays the last
-48 hours of the Sun as your desktop picture, a screen saver or a wall:
+4 days of the Sun as your desktop picture, a screen saver or a wall:
 
     {HELIOGRAM_URL}
 

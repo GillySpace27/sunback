@@ -143,7 +143,7 @@ Run it before every commit. Rules for this repository follow this block.
    runs `sunback/run/run_server_github.py` about every 20 minutes and writes
    to the public S3 bucket `the-sun-now`. The Lambda `sun-video-builder`
    (code in `aws_lambda/video_builder/`) turns each new 1k still into a
-   48-hour movie plus the manifest JSON that gilly.space/sun.html, Heliogram
+   4-day movie plus the manifest JSON that gilly.space/sun.html, Heliogram
    and the R2 mirror read.
 3. Wallpaper client: retired 2026-10-15. The `sunback-run` console script is
    gone and `run_client_background.py` is in `attic/`; Heliogram is the

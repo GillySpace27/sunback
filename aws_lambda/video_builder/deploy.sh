@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # BOOTSTRAP A NEW STACK ONLY. For code changes use deploy_code.py (SB-3).
 # Never run this against the live account without Gilly's explicit yes: it publishes
-# a new ffmpeg layer from an unpinned URL, resets the Lambda environment to five
+# a new ffmpeg layer from an unpinned URL, resets the Lambda environment to six
 # variables and replaces the bucket notification configuration.
 #
 # Deploy the Sun-Right-Now video-builder Lambda + ffmpeg layer + S3 trigger.
@@ -24,11 +24,11 @@ LAYER_NAME="${LAYER_NAME:-ffmpeg-static}"
 RUNTIME="python3.12"
 HANDLER="video_builder.handler.handler"
 MEMORY=1024
-TIMEOUT=120
+TIMEOUT=300                          # s; a 4-day encode is about twice a 48 h one, which took up to 58 s
 EPHEMERAL=1024                       # /tmp size (MB) for frames + mp4
 FFMPEG_URL="https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"
 # Lambda env (handler reads these; see handler.py)
-ENV_VARS="VIDEO_FPS=18,FRAME_WINDOW=144,INTEGRATION_FRAMES=5,INTEGRATION_METHOD=median,SUN_BUCKET=${BUCKET}"
+ENV_VARS="VIDEO_FPS=18,FRAME_WINDOW=288,PRUNE_WINDOW_S=349200,INTEGRATION_FRAMES=5,INTEGRATION_METHOD=median,SUN_BUCKET=${BUCKET}"
 # ----------------------------------------------------------------------------
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # .../aws_lambda/video_builder

@@ -1,6 +1,6 @@
 # BOOTSTRAP A NEW STACK ONLY. For code changes use deploy_code.py (SB-3).
 # Never run this against the live account without Gilly's explicit yes: it publishes
-# a new ffmpeg layer from an unpinned URL, resets the Lambda environment to five
+# a new ffmpeg layer from an unpinned URL, resets the Lambda environment to six
 # variables and replaces the bucket notification configuration.
 """Run the video-builder deploy via boto3 (mirrors deploy.sh; no aws CLI needed)."""
 import io, json, os, tarfile, time, urllib.request, zipfile, sys
@@ -16,7 +16,7 @@ RUNTIME = "python3.12"
 HANDLER = "video_builder.handler.handler"
 FFMPEG_URL = "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"
 PKG_DIR = os.path.dirname(os.path.abspath(__file__))  # this directory
-ENV = {"VIDEO_FPS": "18", "FRAME_WINDOW": "144", "INTEGRATION_FRAMES": "5",
+ENV = {"VIDEO_FPS": "18", "FRAME_WINDOW": "288", "PRUNE_WINDOW_S": "349200", "INTEGRATION_FRAMES": "5",
        "INTEGRATION_METHOD": "median", "SUN_BUCKET": BUCKET}
 
 s = boto3.session.Session()
@@ -103,7 +103,7 @@ if exists:
     lam.update_function_code(FunctionName=FUNCTION, ZipFile=code)
     lam.get_waiter("function_updated").wait(FunctionName=FUNCTION)
     lam.update_function_configuration(FunctionName=FUNCTION, Handler=HANDLER,
-        Runtime=RUNTIME, Role=role_arn, MemorySize=1024, Timeout=120,
+        Runtime=RUNTIME, Role=role_arn, MemorySize=1024, Timeout=300,
         EphemeralStorage={"Size": 1024}, Environment={"Variables": ENV},
         Layers=[layer_arn])
     print("updated")
@@ -111,7 +111,7 @@ else:
     for attempt in range(6):
         try:
             lam.create_function(FunctionName=FUNCTION, Runtime=RUNTIME, Handler=HANDLER,
-                Role=role_arn, MemorySize=1024, Timeout=120,
+                Role=role_arn, MemorySize=1024, Timeout=300,
                 EphemeralStorage={"Size": 1024}, Environment={"Variables": ENV},
                 Layers=[layer_arn], Code={"ZipFile": code})
             print("created"); break

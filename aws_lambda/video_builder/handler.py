@@ -1,4 +1,4 @@
-"""AWS Lambda: build the 48h 1k timelapse video when a new 1k still lands.
+"""AWS Lambda: build the 4-day 1k timelapse video when a new 1k still lands.
 
 Trigger: S3 ``ObjectCreated`` on prefix ``1k/`` suffix ``.png`` in the
 ``the-sun-now`` bucket (same region as this Lambda, so S3<->Lambda transfer is free).
@@ -6,7 +6,7 @@ Trigger: S3 ``ObjectCreated`` on prefix ``1k/`` suffix ``.png`` in the
 Per invocation (one product):
   1. read the new 1k still's observation time (object metadata ``obstime``, else
      the event time) and copy it into the frame queue at frames/<prod>/<ts>_1k.png
-  2. prune the queue by age (keep ~49h; robust to double-firing triggers)
+  2. prune the queue by age (keep ~97h; robust to double-firing triggers)
   3. download the queue, ffmpeg -> video/rhef_<prod>_1k.mp4 at FPS
   4. upload the video and write manifest/<prod>.json
   5. rebuild manifest/index.json from every fragment
@@ -61,14 +61,13 @@ from .manifest import (
 # --- Tunables (env-overridable) ---------------------------------------------
 BUCKET = os.environ.get("SUN_BUCKET", "the-sun-now")
 FPS = int(os.environ.get("VIDEO_FPS", "18"))
-FRAME_WINDOW = int(os.environ.get("FRAME_WINDOW", "144"))  # 48h * 3/hr (grid slots)
+FRAME_WINDOW = int(os.environ.get("FRAME_WINDOW", "288"))  # 96h * 3/hr (grid slots)
 GRID_CADENCE_S = int(os.environ.get("GRID_CADENCE_S", "1200"))  # 20 min grid
-PRUNE_WINDOW_S = int(os.environ.get("PRUNE_WINDOW_S", str(49 * 3600)))  # keep ~49h
-# Rebuild the (48h) video at most this often per product. Frames are still
+PRUNE_WINDOW_S = int(os.environ.get("PRUNE_WINDOW_S", str(97 * 3600)))  # keep ~97h
+# Rebuild the (4-day) video at most this often per product. Frames are still
 # appended + pruned on every trigger; only the expensive ffmpeg re-encode is
-# throttled. A 48h timelapse being up to an hour stale is imperceptible, and
-# this is what keeps the Lambda inside the free tier (was rebuilding 3x/hr x 12
-# products x full encode = ~2M GB-s/mo).
+# throttled: a 4-day timelapse that is up to two hours stale still reads as current,
+# and encode time grows with the window (a rebuild downloads and encodes every frame).
 BUILD_THROTTLE_S = int(os.environ.get("BUILD_THROTTLE_S", "7200"))  # 2 h
 FFMPEG = os.environ.get("FFMPEG_PATH", "/opt/bin/ffmpeg")  # from the ffmpeg layer
 X264_PRESET = os.environ.get("X264_PRESET", "veryfast")  # was implicit 'medium'
@@ -267,7 +266,7 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
         MetadataDirective="COPY",
     )
 
-    # 2. prune by AGE (keep a fixed 48h+margin window, robust to double-firing)
+    # 2. prune by AGE (keep a fixed 96h+margin window, robust to double-firing)
     queue = _list_queue(product, prefix)
     # SB-8: staging frames are never pruned by code (delete nothing); a
     # Gilly-approved lifecycle rule on staging/ is the only cleanup path.
@@ -288,7 +287,7 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
 
     # 3. rebuild the video — but only if we haven't within BUILD_THROTTLE_S.
     #    The frame is already captured (step 1) and the queue is pruned (step 2),
-    #    so skipping the encode loses nothing; the 48h timelapse just refreshes
+    #    so skipping the encode loses nothing; the 4-day timelapse just refreshes
     #    every ~2h instead of every 20 min. The distinct-frame count is cheap to
     #    compute (no downloads) so the manifest stays accurate either way.
     seq = build_grid_sequence(queue, cadence_s=GRID_CADENCE_S, max_slots=FRAME_WINDOW)
