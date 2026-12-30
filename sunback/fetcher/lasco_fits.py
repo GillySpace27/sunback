@@ -19,8 +19,8 @@ from datetime import datetime, timedelta, timezone
 from sunback.processor.coronagraph import INSTRUMENTS, MAX_ROLL_DIFF_DEG, count_rate, roll_difference, why_unusable
 
 BASE = "https://umbra.nascom.nasa.gov/pub/lasco/lastimage/level_05"
-TRIES = 3
-TOGETHER = 4                # requests in flight at once
+WAITS_S = (2, 5, 10, 20)    # chosen: pauses between tries of one file
+TOGETHER = 3                # chosen: requests in flight at once; more made the server drop connections
 
 
 class OutOfTime(Exception):
@@ -35,19 +35,19 @@ def _open(url, timeout):
 
 def _get(url, deadline):
     """The file's bytes. A dropped connection or a 5xx is tried again; a 404 is final."""
-    for attempt in range(TRIES):
+    for wait in (*WAITS_S, None):
         left = deadline - time.monotonic()
         if left <= 0:
             raise OutOfTime(url)
         try:
             return _open(url, min(60, left))
         except urllib.error.HTTPError as exc:
-            if exc.code < 500 or attempt == TRIES - 1:
+            if exc.code < 500 or wait is None:
                 raise
         except OSError:  # URLError, a reset connection and a timeout are all OSErrors
-            if attempt == TRIES - 1:
+            if wait is None:
                 raise
-        time.sleep(min(2, max(0, deadline - time.monotonic())))
+        time.sleep(min(wait, max(0, deadline - time.monotonic())))
 
 
 def _get_all(urls, deadline):
@@ -78,8 +78,11 @@ def parse_index(text, folder):
     return sorted(out, key=lambda f: f[1])
 
 
-def list_days(product_id, days, deadline, base=BASE):
-    """{day: frames of that day}; a day the archive does not have is left out."""
+def list_days(product_id, days, deadline, base=BASE, skip_failed=False):
+    """{day: frames of that day}; a day the archive does not have is left out.
+
+    With `skip_failed`, so is a day whose index could not be read.
+    """
     detector = INSTRUMENTS[product_id].detector.lower()
     folders = {f"{base}/{day:%y%m%d}/{detector}/img_hdr.txt": day for day in days}
     out = {}
@@ -87,6 +90,8 @@ def list_days(product_id, days, deadline, base=BASE):
         if isinstance(got, urllib.error.HTTPError) and got.code == 404:
             continue
         if isinstance(got, Exception):
+            if skip_failed:
+                continue
             raise got
         out[folders[url]] = parse_index(got.decode("utf-8", "replace"), url.rsplit("/", 1)[0] + "/")
     return out
@@ -128,7 +133,8 @@ def background_rates(product_id, roll, deadline, now=None, days=14, per_day=3, b
     """
     inst = INSTRUMENTS[product_id]
     now = now or datetime.now(timezone.utc)
-    listed = list_days(product_id, [now - timedelta(days=b) for b in range(days)], deadline, base)
+    listed = list_days(product_id, [now - timedelta(days=b) for b in range(days)], deadline, base,
+                       skip_failed=True)
     picks = []
     for day, frames in listed.items():
         rows = usable_rows(product_id, frames)

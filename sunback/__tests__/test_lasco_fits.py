@@ -302,6 +302,17 @@ def test_the_stored_background_is_reused_for_a_day(archive, bucket, tmp_path, mo
     assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c3"]
 
 
+def test_a_dropout_keeps_the_fits_still_until_it_is_too_old(archive, bucket, tmp_path, monkeypatch):
+    fill(archive)  # the frame is from an hour before NOW
+    lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)
+
+    def down(url, deadline):
+        raise ConnectionResetError
+    monkeypatch.setattr(lasco_fits, "_get", down)
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW + timedelta(hours=4)) == ["lasco_c3"]
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW + timedelta(hours=6)) == []
+
+
 def test_a_stored_background_outlives_a_failed_rebuild_for_three_days(archive, bucket, tmp_path, monkeypatch):
     fill(archive)
     lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)

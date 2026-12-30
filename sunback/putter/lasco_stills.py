@@ -87,6 +87,24 @@ def get_background(client, settings, product_id, roll, deadline, now, work_dir):
     return array
 
 
+def _holding(product_id, settings, now):
+    """True while the still on show came from FITS and is under MAX_AGE_H old.
+
+    A dropped connection then leaves it up, so the card and its movie do not flip to the JPEG and back.
+    """
+    from sunback.putter.AwsPutter import get_s3_client
+    from sunback.putter.serve_keys import s3_img_key
+    try:
+        meta = get_s3_client().head_object(Bucket=settings.bucket,
+                                           Key=settings.prefixed(s3_img_key(product_id)))["Metadata"]
+        if not meta.get("src_etag", "").endswith(".fts"):
+            return False
+        seen = datetime.strptime(meta["obs_end"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        return (now - seen).total_seconds() <= MAX_AGE_H * 3600
+    except Exception:
+        return False
+
+
 def publish_one(product_id, work_dir, settings, now, deadline):
     """True when the FITS route holds this card (published now, or already up to date)."""
     from sunback.fetcher.lasco_fits import newest_first, read_frame
@@ -148,6 +166,10 @@ def publish_lasco_fits(work_dir, settings, now=None):
             if publish_one(product_id, work_dir, settings, now, began + TIME_LIMIT_S):
                 done.append(product_id)
         except Exception as exc:
-            logger.warning(f"lasco: {product_id} from FITS failed, using the JPEG ({type(exc).__name__}: {exc})")
+            held = _holding(product_id, settings, now)
+            logger.warning(f"lasco: {product_id} from FITS failed, {'keeping the last one' if held else 'using the JPEG'}"
+                           f" ({type(exc).__name__}: {exc})")
+            if held:
+                done.append(product_id)
         logger.info(f"lasco: {product_id} took {time.monotonic() - began:.1f} s")
     return done
