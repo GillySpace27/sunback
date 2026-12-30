@@ -61,13 +61,17 @@ def publish_passthrough(work_dir, settings=None):
     written = []
     try:
         from sunback.putter.AwsPutter import get_s3_client, upload_public
+        from sunback.putter.lasco_stills import publish_lasco_fits
         from sunback.putter.serve_keys import s3_img_key, s3_thumb_key
         from sunback.settings import NrtSettings
 
         settings = settings if settings is not None else NrtSettings.from_env()
         os.makedirs(work_dir, exist_ok=True)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        from_fits = publish_lasco_fits(work_dir, settings)  # [] unless switched on (NrtSettings.lasco_fits)
         for product_id, url in SOURCES.items():
+            if product_id in from_fits:
+                continue
             try:
                 jpg = os.path.join(work_dir, f"{product_id}.jpg")
                 etag, modified = _fetch(url, jpg)

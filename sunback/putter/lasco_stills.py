@@ -1,0 +1,136 @@
+"""LASCO C2 and C3 stills from FITS with RHEF, in place of the mission's JPEGs (draft, off by default).
+
+Runs only when ``NrtSettings.lasco_fits`` is on: always under a staging prefix, in production only
+with ``SUNBACK_LASCO_FITS=1``. It writes the same keys as the JPEG route (``1k/rhef_lasco_c2_1k.png``
+and so on) and returns the ids it took care of; `passthrough.publish_passthrough` serves the JPEG
+for every other id, so a missing, old or broken FITS falls back by itself.
+
+The background is rebuilt at most once a day and kept in the bucket under ``cal/``.
+"""
+import logging
+import os
+import time
+from datetime import datetime, timezone
+
+import cv2
+
+logger = logging.getLogger(__name__)
+
+MAX_AGE_H = 6.0             # chosen: an older newest frame hands the card back to the JPEG
+BACKGROUND_AGE_H = 24.0     # chosen: rebuild daily
+MIN_DAYS = 4                # chosen: fewer days in the window make no background, so no RHEF still
+TIME_LIMIT_S = 240.0        # per telescope; the reducer's own limit is 20 minutes
+HOW = "ratio"
+THUMB_PX = 512
+
+
+def background_key(product_id):
+    """Not under 1k/, so the video Lambda never fires on it."""
+    return f"cal/{product_id}_background.fits.gz"
+
+
+def _stored_background(client, settings, product_id, work_dir):
+    """(array, header) kept by an earlier run, or None."""
+    from astropy.io import fits
+    path = os.path.join(work_dir, f"{product_id}_background_stored.fits.gz")
+    try:
+        client.download_file(settings.bucket, settings.prefixed(background_key(product_id)), path)
+        with fits.open(path) as hdul:
+            return hdul[0].data.astype("float32"), hdul[0].header.copy()
+    except Exception as exc:
+        logger.info(f"lasco: no stored {product_id} background ({type(exc).__name__})")
+        return None
+
+
+def _fresh(header, roll, now):
+    from sunback.processor.coronagraph import MAX_ROLL_DIFF_DEG, roll_difference
+    built = datetime.fromisoformat(header["BUILT"]).replace(tzinfo=timezone.utc)
+    return ((now - built).total_seconds() < BACKGROUND_AGE_H * 3600
+            and roll_difference(float(header["ROLL"]), roll) <= MAX_ROLL_DIFF_DEG)
+
+
+def get_background(client, settings, product_id, roll, deadline, now, work_dir):
+    """The stored background when it is under a day old and at this roll, else a new one (stored)."""
+    from astropy.io import fits
+
+    from sunback.fetcher.lasco_fits import background_rates
+    from sunback.processor.coronagraph import build_background
+    from sunback.putter.AwsPutter import upload_public
+
+    stored = _stored_background(client, settings, product_id, work_dir)
+    if stored and _fresh(stored[1], roll, now):
+        return stored[0]
+    rates = background_rates(product_id, roll, deadline, now)
+    if len(rates) < MIN_DAYS:
+        raise ValueError(f"only {len(rates)} days at this roll, {MIN_DAYS} needed for a background")
+    array = build_background(rates)
+    header = fits.Header([("BUILT", f"{now:%Y-%m-%dT%H:%M:%S}", "UTC"), ("ROLL", roll, "CROTA1 of the frames, deg"),
+                          ("NDAYS", len(rates)), ("NFRAMES", sum(map(len, rates.values()))),
+                          ("BUNIT", "DN/s"), ("METHOD", "minimum of daily medians")])
+    path = os.path.join(work_dir, f"{product_id}_background.fits.gz")
+    fits.PrimaryHDU(array.astype("float32"), header).writeto(path, overwrite=True)
+    upload_public(path, background_key(product_id), "application/gzip", cache_control="no-cache", settings=settings)
+    return array
+
+
+def publish_one(product_id, work_dir, settings, now, deadline):
+    """True when the FITS route holds this card (published now, or already up to date)."""
+    from sunback.fetcher.lasco_fits import read_frame, usable_newest_first
+    from sunback.processor import coronagraph
+    from sunback.putter.AwsPutter import get_s3_client, upload_public
+    from sunback.putter.passthrough import _stored_etag
+    from sunback.putter.serve_keys import s3_img_key, s3_thumb_key
+
+    client = get_s3_client()
+    key = s3_img_key(product_id)
+    on_show = _stored_etag(client, settings.bucket, settings.prefixed(key))
+    background = None
+    for url, header in usable_newest_first(product_id, deadline, now):
+        when = coronagraph.obs_time(header)
+        age_h = (now - when).total_seconds() / 3600
+        if age_h > MAX_AGE_H:
+            logger.warning(f"lasco: newest usable {product_id} FITS is {age_h:.1f} h old; using the JPEG")
+            return False
+        name = url.rsplit("/", 1)[-1]
+        if name == on_show:
+            logger.info(f"lasco: {product_id} unchanged ({name})")
+            return True
+        data, header = read_frame(url, deadline)
+        if background is None:
+            background = get_background(client, settings, product_id, float(header["CROTA1"]), deadline, now, work_dir)
+        try:
+            still = coronagraph.render(data, header, product_id, background, HOW)
+        except ValueError as exc:  # blocks missing: try the frame before it
+            logger.info(f"lasco: skipping {name} ({exc})")
+            continue
+        png = os.path.join(work_dir, f"{product_id}_fits_1k.png")
+        thumb = os.path.join(work_dir, f"{product_id}_fits_thumb.png")
+        cv2.imwrite(png, still)
+        cv2.imwrite(thumb, cv2.resize(still, (THUMB_PX, THUMB_PX), interpolation=cv2.INTER_AREA))
+        stamp = f"{when:%Y-%m-%dT%H:%M:%SZ}"
+        meta = {"obstime": f"{now:%Y-%m-%dT%H:%M:%SZ}", "obs_start": stamp, "obs_end": stamp,
+                "src_etag": name, "src_url": url}
+        upload_public(thumb, s3_thumb_key(product_id), "image/png", settings=settings)
+        upload_public(png, key, "image/png", metadata=meta, settings=settings)
+        logger.info(f"lasco: {product_id} from {name}, {age_h:.1f} h old")
+        return True
+    logger.warning(f"lasco: no usable {product_id} FITS; using the JPEG")
+    return False
+
+
+def publish_lasco_fits(work_dir, settings, now=None):
+    """Ids served from FITS this run. Never raises; anything not returned is the JPEG route's."""
+    done = []
+    if not settings.lasco_fits:
+        return done
+    os.makedirs(work_dir, exist_ok=True)
+    now = now or datetime.now(timezone.utc)
+    for product_id in ("lasco_c2", "lasco_c3"):
+        began = time.monotonic()
+        try:
+            if publish_one(product_id, work_dir, settings, now, began + TIME_LIMIT_S):
+                done.append(product_id)
+        except Exception as exc:
+            logger.warning(f"lasco: {product_id} from FITS failed, using the JPEG ({type(exc).__name__}: {exc})")
+        logger.info(f"lasco: {product_id} took {time.monotonic() - began:.1f} s")
+    return done

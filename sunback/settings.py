@@ -29,6 +29,7 @@ class NrtSettings:
     integration_frames: int = 5         # SUNBACK_INTEGRATION_FRAMES
     integration_method: str = "median"  # SUNBACK_INTEGRATION_METHOD
     write_readable_times: bool = True   # SUNBACK_WRITE_READABLE_TIMES ("0", "false", "no" -> False)
+    lasco_fits: bool = False            # SUNBACK_LASCO_FITS; unset means on under a prefix, off in production
 
     def __post_init__(self):
         if not _PREFIX_RE.match(self.prefix):
@@ -50,13 +51,16 @@ class NrtSettings:
     def from_env(cls, environ=None) -> "NrtSettings":
         env = os.environ if environ is None else environ
         readable = env.get("SUNBACK_WRITE_READABLE_TIMES", "1").strip().lower()
+        prefix = env.get("SUNBACK_PREFIX", "")
+        lasco = env.get("SUNBACK_LASCO_FITS", "").strip().lower() or ("1" if prefix else "0")
         return cls(
             bucket=env.get("SUNBACK_BUCKET") or DEFAULT_BUCKET,
-            prefix=env.get("SUNBACK_PREFIX", ""),
+            prefix=prefix,
             data_dir=env.get("SUNBACK_DATA_DIR") or None,
             integration_frames=int(env.get("SUNBACK_INTEGRATION_FRAMES") or 5),
             integration_method=env.get("SUNBACK_INTEGRATION_METHOD") or "median",
             write_readable_times=readable not in _FALSE_WORDS,
+            lasco_fits=lasco not in _FALSE_WORDS,
         )
 
     def prefixed(self, key: str) -> str:
