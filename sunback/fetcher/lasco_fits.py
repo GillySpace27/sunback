@@ -5,10 +5,12 @@ day. Each folder has ``img_hdr.txt``, one line per frame with its time, exposure
 polarizer, so frames are chosen without opening them.
 
 The server is slow and drops connections: on 2026-12-30 a 13 KB file took 11 to 19 s and a 2 MB
-frame 4 to 11 s (measured). So files are fetched a few at a time, a failed request is tried again,
-and every call takes a deadline: a slow server must not hold up a reducer run.
+frame 4 to 11 s (measured), and after about 160 frames in 20 minutes it refused every connection.
+So ask it for little: files come a few at a time, a failed request is tried again after a pause,
+no day is read twice (lasco_stills.py keeps each day's median) and every call takes a deadline.
 """
 import io
+import logging
 import time
 import urllib.error
 import urllib.request
@@ -16,7 +18,10 @@ import warnings
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from sunback.processor.coronagraph import INSTRUMENTS, MAX_ROLL_DIFF_DEG, count_rate, roll_difference, why_unusable
+from sunback.processor.coronagraph import (
+    INSTRUMENTS, MAX_ROLL_DIFF_DEG, count_rate, median_frame, roll_difference, why_unusable)
+
+logger = logging.getLogger(__name__)
 
 BASE = "https://umbra.nascom.nasa.gov/pub/lasco/lastimage/level_05"
 WAITS_S = (2, 5, 10, 20)    # chosen: pauses between tries of one file
@@ -78,11 +83,8 @@ def parse_index(text, folder):
     return sorted(out, key=lambda f: f[1])
 
 
-def list_days(product_id, days, deadline, base=BASE, skip_failed=False):
-    """{day: frames of that day}; a day the archive does not have is left out.
-
-    With `skip_failed`, so is a day whose index could not be read.
-    """
+def list_days(product_id, days, deadline, base=BASE):
+    """{day: frames of that day}; a day the archive does not have is left out."""
     detector = INSTRUMENTS[product_id].detector.lower()
     folders = {f"{base}/{day:%y%m%d}/{detector}/img_hdr.txt": day for day in days}
     out = {}
@@ -90,8 +92,6 @@ def list_days(product_id, days, deadline, base=BASE, skip_failed=False):
         if isinstance(got, urllib.error.HTTPError) and got.code == 404:
             continue
         if isinstance(got, Exception):
-            if skip_failed:
-                continue
             raise got
         out[folders[url]] = parse_index(got.decode("utf-8", "replace"), url.rsplit("/", 1)[0] + "/")
     return out
@@ -125,28 +125,30 @@ def newest_first(product_id, deadline, now=None, base=BASE):
     return [(url, when) for url, when, _ in sorted(rows, key=lambda f: f[1], reverse=True)]
 
 
-def background_rates(product_id, roll, deadline, now=None, days=14, per_day=3, base=BASE):
-    """{day: [count rates]} sampled evenly over the window, all within MAX_ROLL_DIFF_DEG of `roll`.
+def day_medians(product_id, days, roll, deadline, per_day=3, base=BASE):
+    """{day as YYYYMMDD: median count rate}, or None for a day that was read and has nothing usable.
 
-    One frame of every day is asked for before a second of any, so when time runs out the frames in
-    hand still span the window. Frames that did not arrive are skipped; the caller checks the days.
+    A day that could not be read, wholly or in part, is left out, to be tried again another time.
+    Frames whose roll is more than MAX_ROLL_DIFF_DEG from `roll` do not count.
     """
     inst = INSTRUMENTS[product_id]
-    now = now or datetime.now(timezone.utc)
-    listed = list_days(product_id, [now - timedelta(days=b) for b in range(days)], deadline, base,
-                       skip_failed=True)
-    picks = []
-    for day, frames in listed.items():
-        rows = usable_rows(product_id, frames)
-        step = max(1, len(rows) // per_day)
-        picks += [(nth, f"{day:%Y%m%d}", row[0]) for nth, row in enumerate(rows[step // 2::step][:per_day])]
-    picked = {url: day for _, day, url in sorted(picks, key=lambda p: p[0])}
     out = {}
-    for url, got in _get_all(list(picked), deadline).items():
-        if isinstance(got, Exception):
+    for day in days:
+        try:
+            frames = list_days(product_id, [day], deadline, base).get(day, [])
+            rows = usable_rows(product_id, frames)
+            step = max(1, len(rows) // per_day)
+            got = _get_all([row[0] for row in rows[step // 2::step][:per_day]], deadline)
+            rates = []
+            for raw in got.values():
+                if isinstance(raw, Exception):
+                    raise raw
+                data, header = parse_frame(raw)
+                if (not why_unusable(header, inst)
+                        and roll_difference(float(header["CROTA1"]), roll) <= MAX_ROLL_DIFF_DEG):
+                    rates.append(count_rate(data, header))
+        except Exception as exc:
+            logger.info(f"lasco: {product_id} {day:%Y%m%d} not read ({type(exc).__name__})")
             continue
-        data, header = parse_frame(got)
-        if why_unusable(header, inst) or roll_difference(float(header["CROTA1"]), roll) > MAX_ROLL_DIFF_DEG:
-            continue
-        out.setdefault(picked[url], []).append(count_rate(data, header))
+        out[f"{day:%Y%m%d}"] = median_frame(rates) if rates else None
     return out

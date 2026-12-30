@@ -5,23 +5,27 @@ with ``SUNBACK_LASCO_FITS=1``. It writes the same keys as the JPEG route (``1k/r
 and so on) and returns the ids it took care of; `passthrough.publish_passthrough` serves the JPEG
 for every other id, so a missing, old or broken FITS falls back by itself.
 
-The background is rebuilt at most once a day and kept in the bucket under ``cal/``.
+The background is the lowest daily median over two weeks. Each day's median is kept in the bucket
+under ``cal/``, so NASA's archive is asked for a few frames of one new day, not for two weeks again.
 """
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import cv2
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
 MAX_AGE_H = 6.0             # chosen: an older newest frame hands the card back to the JPEG
-BACKGROUND_AGE_H = 24.0     # chosen: rebuild daily
-STALE_AGE_H = 72.0          # chosen: how old a stored background may get while the rebuild keeps failing
+WINDOW_DAYS = 14            # the archive keeps about this many
+DAYS_PER_RUN = 2            # chosen: at most this many days are added to the window in one run
 MIN_DAYS = 4                # chosen: fewer days in the window make no background, so no RHEF still
-RESERVE_S = 20.0            # chosen: kept back from a background rebuild to draw and upload the still
-TIME_LIMIT_S = 240.0        # per telescope; the reducer's own limit is 20 minutes
+STALE_DAYS = 5              # chosen: with nothing newer than this in the window, no RHEF still
+RESERVE_S = 30.0            # chosen: kept back from the window's reads to draw and upload the still
+TIME_LIMIT_S = 120.0        # chosen, per telescope; the reducer's own limit is 20 minutes
+STEP = 0.02                 # counts per second per stored unit: under the noise, and int16 packs small
 MAX_LOOK = 6                # chosen: how many frames back to look past broken ones
 # Judged by eye on real frames of 2026-12-29: a 4-day background cuts false dark lanes beside steady
 # streamers, a 14-day one does not, and the ratio also clears the shadow either side of the C3 arm.
@@ -30,60 +34,83 @@ THUMB_PX = 512
 
 
 def background_key(product_id):
-    """Not under 1k/, so the video Lambda never fires on it."""
+    """The background in use. Not under 1k/, so the video Lambda never fires on it."""
     return f"cal/{product_id}_background.fits.gz"
 
 
-def _stored_background(client, settings, product_id, work_dir):
-    """(array, header) kept by an earlier run, or None."""
+def days_key(product_id):
+    """The daily medians it is made from, one plane a day; read and written only when a day is added."""
+    return f"cal/{product_id}_days.fits.gz"
+
+
+def _load(client, settings, key, work_dir):
+    """(array in counts per second, header) of a kept file, or (None, {}) when there is none.
+
+    Any other trouble raises: taking it for "none" would start the window again over a good one.
+    """
     from astropy.io import fits
-    path = os.path.join(work_dir, f"{product_id}_background_stored.fits.gz")
+    from botocore.exceptions import ClientError
+    path = os.path.join(work_dir, "kept_" + os.path.basename(key))
     try:
-        client.download_file(settings.bucket, settings.prefixed(background_key(product_id)), path)
-        with fits.open(path) as hdul:
-            return hdul[0].data.astype("float32"), hdul[0].header.copy()
-    except Exception as exc:
-        logger.info(f"lasco: no stored {product_id} background ({type(exc).__name__})")
-        return None
+        client.download_file(settings.bucket, settings.prefixed(key), path)
+    except ClientError as exc:
+        # S3 answers 403 for a missing key when the role may not list the bucket
+        if exc.response.get("Error", {}).get("Code") in ("404", "403", "NoSuchKey"):
+            return None, {}
+        raise
+    with fits.open(path) as hdul:
+        raw = hdul[0].data
+        return np.where(raw < 0, np.nan, raw * np.float32(STEP)).astype("float32"), hdul[0].header.copy()
 
 
-def _good_for(header, roll, now, hours):
-    from sunback.processor.coronagraph import MAX_ROLL_DIFF_DEG, roll_difference
-    built = datetime.fromisoformat(header["BUILT"]).replace(tzinfo=timezone.utc)
-    return ((now - built).total_seconds() < hours * 3600
-            and roll_difference(float(header["ROLL"]), roll) <= MAX_ROLL_DIFF_DEG)
+def _keep(array, header, settings, key, work_dir):
+    from astropy.io import fits
+
+    from sunback.putter.AwsPutter import upload_public
+    path = os.path.join(work_dir, os.path.basename(key))
+    units = np.where(np.isfinite(array), np.clip(np.round(array / STEP), 0, 32767), -1).astype("int16")
+    fits.PrimaryHDU(units, fits.Header(header)).writeto(path, overwrite=True)
+    upload_public(path, key, "application/gzip", cache_control="no-cache", settings=settings)
 
 
 def get_background(client, settings, product_id, roll, deadline, now, work_dir):
-    """The stored background when it is under a day old and at this roll, else a new one (stored).
+    """The background for this roll, after adding up to DAYS_PER_RUN days the window still lacks.
 
-    When the archive is too slow for a rebuild, a stored one up to STALE_AGE_H old still serves.
+    The window is the WINDOW_DAYS complete UTC days before `now`. A new bucket fills over a few runs,
+    then takes one new day a day. When NASA cannot be read, the window as it stands still serves.
     """
-    from astropy.io import fits
+    from sunback.fetcher.lasco_fits import day_medians
+    from sunback.processor.coronagraph import MAX_ROLL_DIFF_DEG, build_background, roll_difference
 
-    from sunback.fetcher.lasco_fits import background_rates
-    from sunback.processor.coronagraph import build_background
-    from sunback.putter.AwsPutter import upload_public
-
-    stored = _stored_background(client, settings, product_id, work_dir)
-    if stored and _good_for(stored[1], roll, now, BACKGROUND_AGE_H):
-        return stored[0]
-    try:
-        rates = background_rates(product_id, roll, deadline - RESERVE_S, now)
-        if len(rates) < MIN_DAYS:
-            raise ValueError(f"only {len(rates)} days at this roll, {MIN_DAYS} needed for a background")
-    except Exception as exc:
-        if stored and _good_for(stored[1], roll, now, STALE_AGE_H):
-            logger.warning(f"lasco: keeping the stored {product_id} background ({type(exc).__name__}: {exc})")
-            return stored[0]
-        raise
-    array = build_background(rates)
-    header = fits.Header([("BUILT", f"{now:%Y-%m-%dT%H:%M:%S}", "UTC"), ("ROLL", roll, "CROTA1 of the frames, deg"),
-                          ("NDAYS", len(rates)), ("NFRAMES", sum(map(len, rates.values()))),
-                          ("BUNIT", "DN/s"), ("METHOD", "minimum of daily medians")])
-    path = os.path.join(work_dir, f"{product_id}_background.fits.gz")
-    fits.PrimaryHDU(array.astype("float32"), header).writeto(path, overwrite=True)
-    upload_public(path, background_key(product_id), "application/gzip", cache_control="no-cache", settings=settings)
+    window = [now - timedelta(days=b) for b in range(1, WINDOW_DAYS + 1)]
+    names = [f"{d:%Y%m%d}" for d in window]
+    array, head = _load(client, settings, background_key(product_id), work_dir)
+    if array is None or roll_difference(float(head["ROLL"]), roll) > MAX_ROLL_DIFF_DEG:
+        array, have, empty = None, [], []  # nothing kept, or SOHO has turned over since: start again
+    else:
+        have, empty = str(head["DAYS"]).split(), str(head["EMPTY"]).split()
+    lacking = [d for d, n in zip(window, names) if n not in have and n not in empty][:DAYS_PER_RUN]
+    added = day_medians(product_id, lacking, roll, deadline - RESERVE_S) if lacking else {}
+    if added:
+        planes = {}
+        if have:
+            cube, cube_head = _load(client, settings, days_key(product_id), work_dir)
+            if cube is not None and str(cube_head["DAYS"]).split() == have:
+                planes = dict(zip(have, cube))
+        planes.update({n: m for n, m in added.items() if m is not None})
+        planes = {n: planes[n] for n in sorted(planes) if n in names}
+        empty = sorted({n for n in empty if n in names} | {n for n, m in added.items() if m is None})
+        have = list(planes)
+        if have:
+            array = build_background(list(planes.values()))
+            kept = [("ROLL", roll, "CROTA1 of the frames, deg"), ("DAYS", " ".join(have)),
+                    ("EMPTY", " ".join(empty)), ("BUNIT", f"{STEP} DN/s", "-1 is no data")]
+            _keep(np.stack(list(planes.values())), kept, settings, days_key(product_id), work_dir)
+            _keep(array, kept, settings, background_key(product_id), work_dir)
+    if len(have) < MIN_DAYS:
+        raise ValueError(f"{len(have)} days in the background window so far, {MIN_DAYS} needed")
+    if max(have) < min(names[:STALE_DAYS]):
+        raise ValueError(f"no day newer than {max(have)} in the background window")
     return array
 
 

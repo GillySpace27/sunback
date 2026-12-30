@@ -138,18 +138,24 @@ def roll_difference(a, b):
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
-def build_background(rates_by_day):
+def median_frame(rates):
+    """Pixel by pixel median of one day's count-rate frames; a pixel empty in all of them stays NaN."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmedian(np.stack(rates), axis=0)
+
+
+def build_background(day_medians):
     """Lowest daily median of each pixel: NRL's monthly-minimum recipe over a shorter window.
 
-    `rates_by_day` maps a day to its count-rate frames, all at one roll. A streamer that stays
-    put for the whole window is part of the background and is removed with it.
+    All at one roll. A streamer that stays put for the whole window is part of the background and
+    is removed with it.
     """
+    if not len(day_medians):
+        raise ValueError("no days for a background")
     with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # a pixel empty in every frame stays NaN
-        days = [np.nanmedian(np.stack(frames), axis=0) for frames in rates_by_day.values() if frames]
-        if not days:
-            raise ValueError("no frames for a background")
-        return np.nanmin(np.stack(days), axis=0)
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmin(np.stack(day_medians), axis=0)
 
 
 def remove_background(rate, background, how="ratio"):

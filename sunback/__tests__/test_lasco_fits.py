@@ -146,10 +146,10 @@ def test_roll_difference_wraps():
 # --- background ---------------------------------------------------------------------------------------
 
 def test_background_is_the_lowest_daily_median():
-    days = {"a": [np.array([5.0, 9]), np.array([7.0, 9]), np.array([99.0, 9])], "b": [np.array([8.0, np.nan])]}
-    assert cg.build_background(days).tolist() == [7.0, 9.0]
+    a = cg.median_frame([np.array([5.0, 9]), np.array([7.0, 9]), np.array([99.0, 9])])
+    assert cg.build_background([a, np.array([8.0, np.nan])]).tolist() == [7.0, 9.0]
     with pytest.raises(ValueError):
-        cg.build_background({})
+        cg.build_background([])
 
 
 def test_ratio_undoes_a_shadow_that_difference_leaves():
@@ -159,31 +159,14 @@ def test_ratio_undoes_a_shadow_that_difference_leaves():
     assert ratio[0] == pytest.approx(ratio[1]) and diff[0] > 3 * diff[1]
 
 
-def test_background_skips_frames_from_the_other_side_of_a_flip(archive):
+def test_a_day_with_nothing_usable_is_told_from_a_day_that_could_not_be_read(archive, monkeypatch):
     archive(1, *frame(NOW))
-    archive(2, *frame(NOW - timedelta(days=1), CROTA1=3.0))
+    archive(2, *frame(NOW - timedelta(days=1), CROTA1=3.0))     # the other side of a flip
     archive(3, *frame(NOW - timedelta(days=2), FILTER="Blue"))
-    assert list(lasco_fits.background_rates("lasco_c3", -177.0, soon(), NOW, days=4)) == ["20261229"]
-
-
-def test_a_window_cut_short_still_spans_its_days(archive, monkeypatch):
-    n = 0
-    for day in range(4):
-        for hour in (3, 9, 15):
-            n += 1
-            archive(n, *frame(NOW.replace(hour=hour) - timedelta(days=day)))
-    inner, frames = lasco_fits._get, []
-
-    def runs_out(url, deadline):
-        if url.endswith(".fts"):
-            frames.append(url)
-            if len(frames) > 4:
-                raise lasco_fits.OutOfTime(url)
-        return inner(url, deadline)
-    monkeypatch.setattr(lasco_fits, "_get", runs_out)
-    monkeypatch.setattr(lasco_fits, "TOGETHER", 1)
-    rates = lasco_fits.background_rates("lasco_c3", -177.0, soon(), NOW, days=4)
-    assert sorted(map(len, rates.values())) == [1, 1, 1, 1]
+    days = [NOW - timedelta(days=b) for b in range(3)]
+    got = lasco_fits.day_medians("lasco_c3", days, -177.0, soon())
+    assert got["20261229"].shape == (1024, 1024) and got["20261228"] is None and got["20261227"] is None
+    assert lasco_fits.day_medians("lasco_c3", days, -177.0, time.monotonic() - 1) == {}
 
 
 # --- the still ----------------------------------------------------------------------------------------
@@ -211,6 +194,9 @@ class Bucket:
         return {"Metadata": self.meta[Key]}
 
     def download_file(self, bucket, key, path):
+        from botocore.exceptions import ClientError
+        if key not in self.files:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
         with open(path, "wb") as fh:
             fh.write(self.files[key])
 
@@ -225,6 +211,7 @@ def bucket(monkeypatch):
     import importlib
     b = Bucket()
     monkeypatch.setattr(importlib.import_module("sunback.putter.AwsPutter"), "_S3_CLIENT", b)
+    monkeypatch.setattr(lasco_stills, "DAYS_PER_RUN", 14)
     monkeypatch.setattr(cg, "rhef_ranks", lambda image, *a, **k: np.clip(image, 0, 1))
     return b
 
@@ -241,6 +228,7 @@ def test_a_still_is_published_under_the_prefix_with_its_own_time(archive, bucket
     fill(archive)
     assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c3"]  # no C2 in the archive
     assert sorted(bucket.files) == ["staging/1k/rhef_lasco_c3_1k.png", "staging/cal/lasco_c3_background.fits.gz",
+                                    "staging/cal/lasco_c3_days.fits.gz",
                                     "staging/thumb/rhef_lasco_c3_thumb.png"]
     meta = bucket.meta["staging/1k/rhef_lasco_c3_1k.png"]
     assert meta["obs_end"] == "2026-12-29T22:30:00Z" and meta["src_etag"] == "00000100.fts"
@@ -294,14 +282,6 @@ def test_a_dropped_connection_is_tried_again_and_a_404_is_not(monkeypatch, real_
     assert len(calls) == 4
 
 
-def test_the_stored_background_is_reused_for_a_day(archive, bucket, tmp_path, monkeypatch):
-    fill(archive)
-    lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)
-    bucket.meta.pop("staging/1k/rhef_lasco_c3_1k.png")
-    monkeypatch.setattr(lasco_fits, "background_rates", lambda *a, **k: pytest.fail("rebuilt too soon"))
-    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c3"]
-
-
 def test_a_dropout_keeps_the_fits_still_until_it_is_too_old(archive, bucket, tmp_path, monkeypatch):
     fill(archive)  # the frame is from an hour before NOW
     lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)
@@ -313,18 +293,58 @@ def test_a_dropout_keeps_the_fits_still_until_it_is_too_old(archive, bucket, tmp
     assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW + timedelta(hours=6)) == []
 
 
-def test_a_stored_background_outlives_a_failed_rebuild_for_three_days(archive, bucket, tmp_path, monkeypatch):
-    fill(archive)
-    lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)
+def window(bucket, now=NOW, roll=-177.0, tmp=None):
+    return lasco_stills.get_background(bucket, ON, "lasco_c3", roll, soon(), now, str(tmp))
 
-    def slow(*a, **k):
-        raise lasco_fits.OutOfTime("x")
-    monkeypatch.setattr(lasco_fits, "background_rates", slow)
-    get = lambda hours: lasco_stills.get_background(bucket, ON, "lasco_c3", -177.0, soon(),  # noqa: E731
-                                                    NOW + timedelta(hours=hours), str(tmp_path))
-    assert get(48).shape == (1024, 1024)
-    with pytest.raises(lasco_fits.OutOfTime):
-        get(73)
+
+def test_the_window_fills_over_runs_and_then_takes_one_new_day(archive, bucket, tmp_path, monkeypatch):
+    fill(archive)
+    monkeypatch.setattr(lasco_stills, "DAYS_PER_RUN", 2)
+    asked, real = [], lasco_fits.day_medians
+
+    def counted(product_id, days, *a, **k):
+        asked.append([f"{d:%m%d}" for d in days])
+        return real(product_id, days, *a, **k)
+    monkeypatch.setattr(lasco_fits, "day_medians", counted)
+    with pytest.raises(ValueError, match="2 days in the background window"):
+        window(bucket, tmp=tmp_path)
+    first = window(bucket, tmp=tmp_path)
+    assert asked == [["1228", "1227"], ["1226", "1225"]] and first.shape == (1024, 1024)
+    for _ in range(6):  # the ten days the archive does not have are marked empty, once
+        window(bucket, tmp=tmp_path)
+    assert sum(asked, []) == sorted(set(sum(asked, [])), reverse=True) and len(sum(asked, [])) == 14
+    asked.clear()
+    archive(300, *frame(NOW + timedelta(minutes=20)))
+    window(bucket, NOW + timedelta(days=1), tmp=tmp_path)
+    assert asked == [["1229"]]
+
+
+def test_the_kept_background_is_the_made_one_to_half_a_step(archive, bucket, tmp_path):
+    fill(archive)
+    made, kept = window(bucket, tmp=tmp_path), window(bucket, tmp=tmp_path)
+    assert np.nanmax(np.abs(made - kept)) <= lasco_stills.STEP * 0.51
+
+
+def test_the_window_outlives_an_outage_but_not_a_flip_or_five_days(archive, bucket, tmp_path, monkeypatch):
+    fill(archive)
+    window(bucket, tmp=tmp_path)
+    kept = dict(bucket.files)
+    monkeypatch.setattr(lasco_fits, "day_medians", lambda *a, **k: {})
+    assert window(bucket, NOW + timedelta(days=4), tmp=tmp_path).shape == (1024, 1024)
+    for now, roll in ((NOW + timedelta(days=6), -177.0), (NOW, 3.0)):
+        with pytest.raises(ValueError):
+            window(bucket, now, roll, tmp_path)
+    assert bucket.files == kept
+
+
+def test_a_storage_error_does_not_start_the_window_again(archive, bucket, tmp_path, monkeypatch):
+    fill(archive)
+    window(bucket, tmp=tmp_path)
+    kept = dict(bucket.files)
+    monkeypatch.setattr(bucket, "download_file", lambda *a: (_ for _ in ()).throw(ConnectionError()))
+    with pytest.raises(ConnectionError):
+        window(bucket, tmp=tmp_path)
+    assert bucket.files == kept
 
 
 @pytest.mark.parametrize("case", ["old", "short window", "empty", "broken", "slow"])
