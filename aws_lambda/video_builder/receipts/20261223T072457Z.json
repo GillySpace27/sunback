@@ -1,0 +1,9 @@
+{
+  "function": "sun-video-builder",
+  "git_sha": "624f965837cbbaeaf95b09583a6b2565c67dbae8",
+  "tag": "lambda-2026-12-23",
+  "code_sha256": "czDV+mYciUasbPSDZ5EpelnjhxGhqWO8+pF/i3OlnPs=",
+  "version": "1",
+  "ffmpeg_version": "layers=arn:aws:lambda:us-east-2:<ACCOUNT>:layer:ffmpeg-static:1; lock_sha256=unknown",
+  "deployed_at": "2026-12-23T07:24:57Z"
+}
