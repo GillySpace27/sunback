@@ -28,40 +28,27 @@ from sunback.processor import coronagraph as cg  # noqa: E402
 STILL = "https://the-sun-now.s3.us-east-2.amazonaws.com/1k/rhef_{}_1k.png"
 
 
-def survey(product_id, days, deadline, now, base):
-    """[(url, header, reason)] for every frame of the last `days` UTC days, oldest first."""
-    inst = cg.INSTRUMENTS[product_id]
-    out = []
-    for back in reversed(range(days)):
-        for url in feed.list_day(inst.detector, now - timedelta(days=back), deadline, base):
-            try:
-                h = feed.read_header(url, deadline)
-                out.append((url, h, cg.why_unusable(h, inst)))
-            except feed.OutOfTime:
-                raise
-            except Exception as exc:
-                out.append((url, None, f"unreadable ({type(exc).__name__})"))
-    return out
-
-
 def one(product_id, out, at, days, now, base):
     end = time.monotonic() + 1200
     t0 = time.monotonic()
-    seen = survey(product_id, days, end, now, base)
+    listed = feed.list_days(product_id, [now - timedelta(days=b) for b in range(days)], end, base)
     t1 = time.monotonic()
-    good = [(u, h) for u, h, why in seen if not why]
+    seen = [f for frames in listed.values() for f in frames]
+    inst = cg.INSTRUMENTS[product_id]
+    good = sorted(((when, url) for url, when, row in seen if not cg.why_unusable(row, inst)))
     if not good:
         return {"error": "no usable frame", "listed": len(seen)}
-    times = sorted(cg.obs_time(h) for _, h in good)
+    times = [when for when, _ in good]
     gaps = [(b - a).total_seconds() / 60 for a, b in zip(times, times[1:])]
     reasons = {}
-    for _, _, why in seen:
+    for _, _, row in seen:
+        why = cg.why_unusable(row, inst)
         if why:
             reasons[why] = reasons.get(why, 0) + 1
-    url, h = min(good, key=lambda g: abs((cg.obs_time(g[1]) - (at or now)).total_seconds()))
+    url = min(good, key=lambda g: abs((g[0] - (at or now)).total_seconds()))[1]
     raw = feed._get(url, end)
     (out / f"{product_id}_{url.rsplit('/', 1)[-1]}").write_bytes(raw)
-    data, h = feed.read_frame(url, end)
+    data, h = feed.parse_frame(raw)
     t2 = time.monotonic()
     rates = feed.background_rates(product_id, float(h["CROTA1"]), end, now, base=base)
     background = cg.build_background(rates)
@@ -81,7 +68,7 @@ def one(product_id, out, at, days, now, base):
         "exptime": float(h["EXPTIME"]), "bytes": len(raw),
         "missing_share": round(cg.missing_share(cg.count_rate(data, h), keep), 5),
         "background": {"days": len(rates), "frames": sum(map(len, rates.values()))},
-        "seconds": {"headers": round(t1 - t0, 1), "one_frame": round(t2 - t1, 1), "background": round(t3 - t2, 1),
+        "seconds": {"index": round(t1 - t0, 1), "one_frame": round(t2 - t1, 1), "background": round(t3 - t2, 1),
                     "three_renders": round(t4 - t3, 1)},
     }
 

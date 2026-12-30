@@ -61,7 +61,9 @@ def is_placeholder_pointing(header):
     Seen in real C2 headers of 2025-08-21 to 2025-08-31 (HelioFITS Studio, LascoPointing.java);
     taken at face value those frames come out about 180 degrees off.
     """
-    return (float(header.get("CROTA1", 0)) == 0
+    if "CROTA1" not in header:  # a row of the archive's index, which never carries pointing
+        return False
+    return (float(header["CROTA1"]) == 0
             and float(header.get("CRPIX1", 0)) == (header["NAXIS1"] + 1) / 2
             and float(header.get("CRPIX2", 0)) == (header["NAXIS2"] + 1) / 2)
 
@@ -69,8 +71,8 @@ def is_placeholder_pointing(header):
 def why_unusable(header, inst):
     """'' for a full-frame total-brightness frame with pointing, else the reason to skip it.
 
-    The daily colour and polarizer sequence lands in the same directories as the synoptic
-    frames, so filter and polarizer are read from each header.
+    The daily colour and polarizer sequence lands in the same folders as the synoptic frames.
+    `header` may be a row of the archive's index: everything but the pointing is checked then.
     """
     def text(key):
         return str(header.get(key, "")).strip().upper()
@@ -166,9 +168,9 @@ def remove_background(rate, background, how="ratio"):
 def north_up(image, header, side=SIDE, nearest=False):
     """Turn solar north up with Sun centre in the middle; row 0 is south, as in FITS.
 
-    The FITS convention (sunpy's too): sky offsets are the pixel offsets turned by +CROTA. On the
-    real C3 frame of 2025-08-14, 9 of 10 stars in Leo land on their computed places this way and
-    no other flip or quarter turn matches.
+    The FITS convention (sunpy's too): sky offsets are the pixel offsets turned by +CROTA. On
+    33899936.fts (2026-12-29, CROTA 173.0) all eight catalogue stars tried that fall in the field
+    land on their computed places this way, and neither -CROTA nor a plain half turn matches.
     """
     a = np.deg2rad(float(header["CROTA1"]))
     zoom = side / header["NAXIS1"]

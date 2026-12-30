@@ -55,25 +55,34 @@ def as_bytes(data, h):
 
 @pytest.fixture
 def archive(monkeypatch):
-    """url -> bytes; a folder is listed from the urls under it, anything else is a 404."""
+    """url -> bytes, plus the img_hdr.txt of every folder; anything else is a 404."""
     files = {}
 
-    def get(url, deadline, first_bytes=None):
+    def get(url, deadline):
         if time.monotonic() > deadline:
             raise lasco_fits.OutOfTime(url)
-        if url in files:
-            return files[url][:first_bytes]
-        names = [k.rsplit("/", 1)[-1] for k in files if k.startswith(url)]
-        if not names:
+        if url not in files:
             raise urllib.error.HTTPError(url, 404, "no", None, None)
-        return "".join(f'<a href="{n}">{n}</a>' for n in names).encode()
+        return files[url]
 
     monkeypatch.setattr(lasco_fits, "_get", get)
 
     def add(n, data, h):
         when = cg.obs_time(h)
-        files[f"{lasco_fits.BASE}/{when:%y%m%d}/{h['DETECTOR'].lower()}/{n:08d}.fts"] = as_bytes(data, h)
+        folder = f"{lasco_fits.BASE}/{when:%y%m%d}/{h['DETECTOR'].lower()}/"
+        files[f"{folder}{n:08d}.fts"] = as_bytes(data, h)
+        line = (f"{n:08d}.fts    {when:%Y/%m/%d}  {when:%H:%M:%S}   {h['DETECTOR']}    {h['EXPTIME']:.1f}   "
+                f"{h['NAXIS1']}   {h['NAXIS2']}     20      1  {h['FILTER']}  {h['POLAR']}   Normal  0.0000  4180\n")
+        files[folder + "img_hdr.txt"] = files.get(folder + "img_hdr.txt", b"") + line.encode()
     return add
+
+
+REAL_GET = lasco_fits._get  # before conftest.py's guard replaces it
+
+
+@pytest.fixture
+def real_get():
+    return REAL_GET
 
 
 def soon():
@@ -157,6 +166,26 @@ def test_background_skips_frames_from_the_other_side_of_a_flip(archive):
     assert list(lasco_fits.background_rates("lasco_c3", -177.0, soon(), NOW, days=4)) == ["20261229"]
 
 
+def test_a_window_cut_short_still_spans_its_days(archive, monkeypatch):
+    n = 0
+    for day in range(4):
+        for hour in (3, 9, 15):
+            n += 1
+            archive(n, *frame(NOW.replace(hour=hour) - timedelta(days=day)))
+    inner, frames = lasco_fits._get, []
+
+    def runs_out(url, deadline):
+        if url.endswith(".fts"):
+            frames.append(url)
+            if len(frames) > 4:
+                raise lasco_fits.OutOfTime(url)
+        return inner(url, deadline)
+    monkeypatch.setattr(lasco_fits, "_get", runs_out)
+    monkeypatch.setattr(lasco_fits, "TOGETHER", 1)
+    rates = lasco_fits.background_rates("lasco_c3", -177.0, soon(), NOW, days=4)
+    assert sorted(map(len, rates.values())) == [1, 1, 1, 1]
+
+
 # --- the still ----------------------------------------------------------------------------------------
 
 def test_render_brings_out_the_streamer_and_refuses_a_frame_with_holes():
@@ -220,12 +249,71 @@ def test_a_still_is_published_under_the_prefix_with_its_own_time(archive, bucket
     assert bucket.files == before  # an unchanged frame uploads nothing
 
 
+def test_a_frame_with_holes_gives_way_to_the_one_before_it(archive, bucket, tmp_path):
+    fill(archive)
+    data, h = frame(NOW - timedelta(minutes=5))
+    data[200:500] = 0
+    archive(200, data, h)
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c3"]
+    assert bucket.meta["staging/1k/rhef_lasco_c3_1k.png"]["src_etag"] == "00000100.fts"
+
+
+# --- the reader ---------------------------------------------------------------------------------------
+
+REAL_INDEX = """23911417.fts    2026/12/29  23:12:33   C2    26.4   1024   1024     20      1  Orange  Clear   Normal       0.0000  4179
+23911308.fts    2026/12/29  00:00:34   C2    25.5   1024   1024     20      1  Orange  Clear   Normal       0.0000  4179
+a line that is not a frame
+"""
+
+
+def test_the_index_is_read_in_time_order():
+    rows = lasco_fits.parse_index(REAL_INDEX, "x/")
+    assert [r[0] for r in rows] == ["x/23911308.fts", "x/23911417.fts"]
+    assert rows[1][1] == datetime(2026, 12, 29, 23, 12, 33, tzinfo=timezone.utc)
+    assert lasco_fits.usable_rows("lasco_c2", rows) == rows and lasco_fits.usable_rows("lasco_c3", rows) == []
+
+
+def test_a_dropped_connection_is_tried_again_and_a_404_is_not(monkeypatch, real_get):
+    calls = []
+
+    def flaky(url, timeout):
+        calls.append(url)
+        if len(calls) < 3:
+            raise ConnectionResetError
+        return b"ok"
+    monkeypatch.setattr(lasco_fits.time, "sleep", lambda s: None)
+    monkeypatch.setattr(lasco_fits, "_open", flaky)
+    assert real_get("u", soon()) == b"ok" and len(calls) == 3
+
+    def gone(url, timeout):
+        calls.append(url)
+        raise urllib.error.HTTPError(url, 404, "no", None, None)
+    monkeypatch.setattr(lasco_fits, "_open", gone)
+    with pytest.raises(urllib.error.HTTPError):
+        real_get("u", soon())
+    assert len(calls) == 4
+
+
 def test_the_stored_background_is_reused_for_a_day(archive, bucket, tmp_path, monkeypatch):
     fill(archive)
     lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)
     bucket.meta.pop("staging/1k/rhef_lasco_c3_1k.png")
     monkeypatch.setattr(lasco_fits, "background_rates", lambda *a, **k: pytest.fail("rebuilt too soon"))
     assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c3"]
+
+
+def test_a_stored_background_outlives_a_failed_rebuild_for_three_days(archive, bucket, tmp_path, monkeypatch):
+    fill(archive)
+    lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW)
+
+    def slow(*a, **k):
+        raise lasco_fits.OutOfTime("x")
+    monkeypatch.setattr(lasco_fits, "background_rates", slow)
+    get = lambda hours: lasco_stills.get_background(bucket, ON, "lasco_c3", -177.0, soon(),  # noqa: E731
+                                                    NOW + timedelta(hours=hours), str(tmp_path))
+    assert get(48).shape == (1024, 1024)
+    with pytest.raises(lasco_fits.OutOfTime):
+        get(73)
 
 
 @pytest.mark.parametrize("case", ["old", "short window", "empty", "broken", "slow"])
@@ -235,7 +323,7 @@ def test_the_jpeg_takes_over_when_the_fits_cannot(case, archive, bucket, tmp_pat
     elif case == "short window":
         archive(1, *frame(NOW - timedelta(hours=1)))
     elif case == "broken":
-        monkeypatch.setattr(lasco_fits, "_get", lambda *a: b'<a href="1.fts">')
+        monkeypatch.setattr(lasco_fits, "_get", lambda *a: b"not an index and not a FITS file")
     elif case == "slow":
         fill(archive)
         monkeypatch.setattr(lasco_stills, "TIME_LIMIT_S", -1)
