@@ -1,22 +1,22 @@
-"""Recent SOHO/LASCO level 0.5 FITS from NASA's SDAC (draft, off by default).
+"""Recent SOHO/LASCO level 0.5 FITS from NASA's SDAC .
 
 Layout: ``level_05/YYMMDD/c2/NNNNNNNN.fts``, a rolling window of about two weeks, one folder per UTC
 day. Each folder has ``img_hdr.txt``, one line per frame with its time, exposure, size, filter and
 polarizer, so frames are chosen without opening them.
 
-The server is slow and drops connections: on 2026-12-30 a 13 KB file took 11 to 19 s and a 2 MB
-frame 4 to 11 s (measured), and after about 160 frames in 20 minutes it refused every connection.
-So ask it for little: files come a few at a time, a failed request is tried again after a pause,
-no day is read twice (lasco_stills.py keeps each day's median) and every call takes a deadline.
+The server is slow to accept a connection (7 to 9 s) and drops many while they open; on one that
+is open a 2 MB frame takes 0.2 to 0.7 s (measured 2026-12-30). So every file comes one after another
+over a single kept connection. A failed request is tried again after a pause, no day is read twice
+(lasco_stills.py keeps each day's median) and every call takes a deadline.
 """
 import io
 import logging
 import time
 import urllib.error
-import urllib.request
 import warnings
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+
+import requests
 
 from sunback.processor.coronagraph import (
     INSTRUMENTS, MAX_ROLL_DIFF_DEG, count_rate, median_frame, roll_difference, why_unusable)
@@ -24,8 +24,10 @@ from sunback.processor.coronagraph import (
 logger = logging.getLogger(__name__)
 
 BASE = "https://umbra.nascom.nasa.gov/pub/lasco/lastimage/level_05"
-WAITS_S = (2, 5, 10, 20)    # chosen: pauses between tries of one file
-TOGETHER = 3                # chosen: requests in flight at once; more made the server drop connections
+WAITS_S = (2, 3, 5, 5, 10, 10, 20)  # chosen: pauses between tries of one file
+
+_session = requests.Session()  # keeps the connection open between files
+_session.headers["User-Agent"] = "sunback-nrt"
 
 
 class OutOfTime(Exception):
@@ -33,9 +35,10 @@ class OutOfTime(Exception):
 
 
 def _open(url, timeout):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "sunback-nrt"}),
-                                timeout=timeout) as r:
-        return r.read()
+    r = _session.get(url, timeout=timeout)
+    if r.status_code != 200:
+        raise urllib.error.HTTPError(url, r.status_code, r.reason, r.headers, None)
+    return r.content
 
 
 def _get(url, deadline):
@@ -49,21 +52,21 @@ def _get(url, deadline):
         except urllib.error.HTTPError as exc:
             if exc.code < 500 or wait is None:
                 raise
-        except OSError:  # URLError, a reset connection and a timeout are all OSErrors
+        except OSError:  # every requests exception is one: a reset connection, a timeout
             if wait is None:
                 raise
         time.sleep(min(wait, max(0, deadline - time.monotonic())))
 
 
 def _get_all(urls, deadline):
-    """{url: bytes, or the exception} for many files, TOGETHER at a time."""
-    def one(url):
+    """{url: bytes, or the exception} for many files."""
+    out = {}
+    for url in urls:
         try:
-            return _get(url, deadline)
+            out[url] = _get(url, deadline)
         except Exception as exc:
-            return exc
-    with ThreadPoolExecutor(TOGETHER) as pool:
-        return dict(zip(urls, pool.map(one, urls)))
+            out[url] = exc
+    return out
 
 
 def parse_index(text, folder):
