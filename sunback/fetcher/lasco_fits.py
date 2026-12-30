@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 BASE = "https://umbra.nascom.nasa.gov/pub/lasco/lastimage/level_05"
 WAITS_S = (2, 3, 5, 5, 10, 10, 20)  # chosen: pauses between tries of one file
+CONNECT_S = 15              # chosen: a connection opens in 7 to 9 s or, on a bad day, hangs for a minute
 
 _session = requests.Session()  # keeps the connection open between files
 _session.headers["User-Agent"] = "sunback-nrt"
@@ -35,7 +36,7 @@ class OutOfTime(Exception):
 
 
 def _open(url, timeout):
-    r = _session.get(url, timeout=timeout)
+    r = _session.get(url, timeout=(min(CONNECT_S, timeout), timeout))
     if r.status_code != 200:
         raise urllib.error.HTTPError(url, r.status_code, r.reason, r.headers, None)
     return r.content

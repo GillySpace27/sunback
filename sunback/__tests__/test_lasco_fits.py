@@ -377,8 +377,25 @@ def test_the_jpeg_takes_over_when_the_fits_cannot(case, archive, bucket, tmp_pat
     assert bucket.meta["staging/1k/rhef_lasco_c3_1k.png"]["src_url"] == passthrough.SOURCES["lasco_c3"]
 
 
-def test_production_stays_on_the_jpeg_until_switched_on():
-    assert NrtSettings().lasco_fits is NrtSettings.from_env({}).lasco_fits is False
+def test_one_telescope_failing_is_tried_again_once_the_other_got_through(bucket, tmp_path, monkeypatch):
+    calls = []
+
+    def one(product_id, *a):
+        calls.append(product_id)
+        if down(calls):
+            raise ConnectionResetError
+        return True
+    monkeypatch.setattr(lasco_stills, "publish_one", one)
+    down = lambda c: len(c) == 1  # noqa: E731
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c2", "lasco_c3"]
+    assert calls == ["lasco_c2", "lasco_c3", "lasco_c2"]
+    calls.clear()
+    down = lambda c: True  # noqa: E731
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == [] and len(calls) == 2
+
+
+def test_rhef_replaces_the_jpeg_unless_switched_off():
+    assert NrtSettings().lasco_fits is NrtSettings.from_env({}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_PREFIX": "staging/"}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_LASCO_FITS": "1"}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_PREFIX": "staging/", "SUNBACK_LASCO_FITS": "0"}).lasco_fits is False
