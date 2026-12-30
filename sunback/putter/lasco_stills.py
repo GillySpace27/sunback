@@ -2,8 +2,7 @@
 
 It writes the same keys as the JPEG route (``1k/rhef_lasco_c2_1k.png`` and so on) and returns the
 ids it took care of; `passthrough.publish_passthrough` serves the mission's JPEG for every other
-id, so a missing, old or broken FITS falls back by itself. On under a staging prefix; in production
-off until a staging run has been read, then on through ``SUNBACK_LASCO_FITS`` (settings.py).
+id, so a missing, old or broken FITS falls back by itself. ``SUNBACK_LASCO_FITS=0`` turns it off.
 
 The background is the lowest daily median over two weeks. Each day's median is kept in the bucket
 under ``cal/``, so NASA's archive is asked for a few frames of one new day, not for two weeks again.
@@ -188,21 +187,27 @@ def publish_one(product_id, work_dir, settings, now, deadline):
 
 def publish_lasco_fits(work_dir, settings, now=None):
     """Ids served from FITS this run. Never raises; anything not returned is the JPEG route's."""
-    done = []
     if not settings.lasco_fits:
-        return done
+        return []
     os.makedirs(work_dir, exist_ok=True)
     now = now or datetime.now(timezone.utc)
-    for product_id in ("lasco_c2", "lasco_c3"):
+
+    def attempt(product_id):
+        """publish_one's answer, or None when it failed."""
         began = time.monotonic()
         try:
-            if publish_one(product_id, work_dir, settings, now, began + TIME_LIMIT_S):
-                done.append(product_id)
+            return publish_one(product_id, work_dir, settings, now, began + TIME_LIMIT_S)
         except Exception as exc:
-            held = _holding(product_id, settings, now)
-            logger.warning(f"lasco: {product_id} from FITS failed, {'keeping the last one' if held else 'using the JPEG'}"
-                           f" ({type(exc).__name__}: {exc})")
-            if held:
-                done.append(product_id)
-        logger.info(f"lasco: {product_id} took {time.monotonic() - began:.1f} s")
-    return done
+            logger.warning(f"lasco: {product_id} from FITS failed ({type(exc).__name__}: {exc})")
+        finally:
+            logger.info(f"lasco: {product_id} took {time.monotonic() - began:.1f} s")
+
+    got = {product_id: attempt(product_id) for product_id in ("lasco_c2", "lasco_c3")}
+    failed = [product_id for product_id, ok in got.items() if ok is None]
+    if len(failed) == 1:  # the other one got a connection open: use it (staging run of 2026-12-30)
+        got[failed[0]] = attempt(failed[0])
+    for product_id, ok in got.items():
+        if ok is None:
+            got[product_id] = _holding(product_id, settings, now)
+            logger.warning(f"lasco: {product_id}: {'keeping the last FITS still' if got[product_id] else 'using the JPEG'}")
+    return [product_id for product_id, ok in got.items() if ok]
