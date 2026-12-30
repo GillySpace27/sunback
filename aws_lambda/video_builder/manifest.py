@@ -29,7 +29,8 @@ PRODUCTS = [
     {"id": "1700", "label": "AIA 1700 Å (UV)"},
     {"id": "composite_uv", "label": "Composite (1700/1600/304)"},
     {"id": "dem", "label": "Temperature map (DEM)"},
-    # NRT Phase 1 (2026-12-15): pass-through stills, served as their teams render them.
+    # NRT Phase 1 (2026-12-15): stills served as their teams render them, except that LASCO is drawn
+    # from FITS with RHEF (sunback/putter/lasco_stills.py), its JPEG being the backup.
     {"id": "lasco_c2", "label": "LASCO C2 coronagraph"},
     {"id": "lasco_c3", "label": "LASCO C3 coronagraph"},
     {"id": "ccor1", "label": "CCOR-1 coronagraph"},
@@ -65,10 +66,11 @@ def manifest_key(product_id):
 # CREDIT in sunback/putter/AwsPutter.py (bound by sunback/__tests__/test_provenance_keys.py).
 CREDIT = "Imagery courtesy of NASA/SDO and the AIA science team."
 
-# Pass-through products (sunback/putter/passthrough.py): no RHEF, no integration, their own credit
-# and source lines. Every other product takes CREDIT and AIA_SOURCE.
+# Products of sunback/putter/passthrough.py: no integration, their own credit and source lines, and
+# no RHEF except on LASCO. Every other product takes CREDIT and AIA_SOURCE.
 _LASCO = ("Imagery courtesy of the SOHO/LASCO consortium. SOHO is a project of international "
-          "cooperation between ESA and NASA.", "SOHO/LASCO realtime quick-look JPEG, unfiltered")
+          "cooperation between ESA and NASA.", "SOHO/LASCO level 0.5 FITS via NASA SDAC; RHEF (Gilly and Cranmer 2025). When "
+          "that is not available, the SOHO/LASCO realtime quick-look JPEG, unfiltered")
 PASSTHROUGH = {
     "lasco_c2": _LASCO,
     "lasco_c3": _LASCO,

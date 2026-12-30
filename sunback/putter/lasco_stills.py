@@ -1,9 +1,8 @@
-"""LASCO C2 and C3 stills from FITS with RHEF, in place of the mission's JPEGs (draft, off by default).
+"""LASCO C2 and C3 stills from FITS with RHEF, in place of the mission's JPEGs (Gilly, 2026-12-30).
 
-Runs only when ``NrtSettings.lasco_fits`` is on: always under a staging prefix, in production only
-with ``SUNBACK_LASCO_FITS=1``. It writes the same keys as the JPEG route (``1k/rhef_lasco_c2_1k.png``
-and so on) and returns the ids it took care of; `passthrough.publish_passthrough` serves the JPEG
-for every other id, so a missing, old or broken FITS falls back by itself.
+It writes the same keys as the JPEG route (``1k/rhef_lasco_c2_1k.png`` and so on) and returns the
+ids it took care of; `passthrough.publish_passthrough` serves the mission's JPEG for every other
+id, so a missing, old or broken FITS falls back by itself. ``SUNBACK_LASCO_FITS=0`` turns it off.
 
 The background is the lowest daily median over two weeks. Each day's median is kept in the bucket
 under ``cal/``, so NASA's archive is asked for a few frames of one new day, not for two weeks again.
@@ -22,6 +21,8 @@ MAX_AGE_H = 6.0             # chosen: an older newest frame hands the card back 
 WINDOW_DAYS = 14            # the archive keeps about this many
 DAYS_PER_RUN = 2            # chosen: at most this many days are added to the window in one run
 MIN_DAYS = 4                # chosen: fewer days in the window make no background, so no RHEF still
+START_DAYS = 6              # chosen: asked for at once while the window is under MIN_DAYS, two to spare
+START_EXTRA_S = 120.0       # chosen: added to that run's time limit
 STALE_DAYS = 5              # chosen: with nothing newer than this in the window, no RHEF still
 RESERVE_S = 30.0            # chosen: kept back from the window's reads to draw and upload the still
 TIME_LIMIT_S = 120.0        # chosen, per telescope; the reducer's own limit is 20 minutes
@@ -76,8 +77,8 @@ def _keep(array, header, settings, key, work_dir):
 def get_background(client, settings, product_id, roll, deadline, now, work_dir):
     """The background for this roll, after adding up to DAYS_PER_RUN days the window still lacks.
 
-    The window is the WINDOW_DAYS complete UTC days before `now`. A new bucket fills over a few runs,
-    then takes one new day a day. When NASA cannot be read, the window as it stands still serves.
+    The window is the WINDOW_DAYS complete UTC days before `now`. An empty one asks for START_DAYS at
+    once, so the first run can draw a still; it fills over the next runs, then takes one new day a day. When NASA cannot be read, the window as it stands still serves.
     """
     from sunback.fetcher.lasco_fits import day_medians
     from sunback.processor.coronagraph import MAX_ROLL_DIFF_DEG, build_background, roll_difference
@@ -89,7 +90,11 @@ def get_background(client, settings, product_id, roll, deadline, now, work_dir):
         array, have, empty = None, [], []  # nothing kept, or SOHO has turned over since: start again
     else:
         have, empty = str(head["DAYS"]).split(), str(head["EMPTY"]).split()
-    lacking = [d for d, n in zip(window, names) if n not in have and n not in empty][:DAYS_PER_RUN]
+    lacking = [d for d, n in zip(window, names) if n not in have and n not in empty]
+    if len(have) < MIN_DAYS:
+        lacking, deadline = lacking[:START_DAYS], deadline + START_EXTRA_S
+    else:
+        lacking = lacking[:DAYS_PER_RUN]
     added = day_medians(product_id, lacking, roll, deadline - RESERVE_S) if lacking else {}
     if added:
         planes = {}

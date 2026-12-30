@@ -6,9 +6,10 @@ reconstructed by SB-12 from git tags, tag commit subjects and PyPI upload dates
 
 ## Unreleased
 
-- LASCO C2 and C3 stills can come from level 0.5 FITS with RHEF (`sunback/putter/lasco_stills.py`),
-  with the mission's JPEG as the fallback. Draft: off in production unless `SUNBACK_LASCO_FITS=1`,
-  on under a staging prefix. The background method is not settled.
+- LASCO C2 and C3 stills come from level 0.5 FITS with RHEF (`sunback/putter/lasco_stills.py`)
+  in place of the mission's JPEG, which stays as the backup (Gilly's decision, 2026-12-30).
+  The background is the lowest daily median over 14 days. `SUNBACK_LASCO_FITS=0` goes back to
+  the JPEG. The source line in the manifest changes only when Gilly deploys the Lambda.
 - Video builder: the timelapse window goes from 48 hours to 4 days (`FRAME_WINDOW` 288,
   `PRUNE_WINDOW_S` 349200, Lambda timeout 300 s). It takes effect only when Gilly updates
   the live Lambda configuration (aws_lambda/video_builder/README.md).

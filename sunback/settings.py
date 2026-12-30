@@ -29,7 +29,7 @@ class NrtSettings:
     integration_frames: int = 5         # SUNBACK_INTEGRATION_FRAMES
     integration_method: str = "median"  # SUNBACK_INTEGRATION_METHOD
     write_readable_times: bool = True   # SUNBACK_WRITE_READABLE_TIMES ("0", "false", "no" -> False)
-    lasco_fits: bool = False            # SUNBACK_LASCO_FITS; unset means on under a prefix, off in production
+    lasco_fits: bool = True             # SUNBACK_LASCO_FITS ("0", "false", "no" -> the mission's JPEG instead)
 
     def __post_init__(self):
         if not _PREFIX_RE.match(self.prefix):
@@ -52,7 +52,7 @@ class NrtSettings:
         env = os.environ if environ is None else environ
         readable = env.get("SUNBACK_WRITE_READABLE_TIMES", "1").strip().lower()
         prefix = env.get("SUNBACK_PREFIX", "")
-        lasco = env.get("SUNBACK_LASCO_FITS", "").strip().lower() or ("1" if prefix else "0")
+        lasco = env.get("SUNBACK_LASCO_FITS", "").strip().lower()  # unset is on
         return cls(
             bucket=env.get("SUNBACK_BUCKET") or DEFAULT_BUCKET,
             prefix=prefix,

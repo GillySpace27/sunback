@@ -300,6 +300,7 @@ def window(bucket, now=NOW, roll=-177.0, tmp=None):
 def test_the_window_fills_over_runs_and_then_takes_one_new_day(archive, bucket, tmp_path, monkeypatch):
     fill(archive)
     monkeypatch.setattr(lasco_stills, "DAYS_PER_RUN", 2)
+    monkeypatch.setattr(lasco_stills, "START_DAYS", 2)
     asked, real = [], lasco_fits.day_medians
 
     def counted(product_id, days, *a, **k):
@@ -317,6 +318,12 @@ def test_the_window_fills_over_runs_and_then_takes_one_new_day(archive, bucket, 
     archive(300, *frame(NOW + timedelta(minutes=20)))
     window(bucket, NOW + timedelta(days=1), tmp=tmp_path)
     assert asked == [["1229"]]
+
+
+def test_an_empty_bucket_gets_a_still_on_its_first_run(archive, bucket, tmp_path, monkeypatch):
+    fill(archive)
+    monkeypatch.setattr(lasco_stills, "DAYS_PER_RUN", 2)
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), ON, NOW) == ["lasco_c3"]
 
 
 def test_the_kept_background_is_the_made_one_to_half_a_step(archive, bucket, tmp_path):
@@ -370,8 +377,8 @@ def test_the_jpeg_takes_over_when_the_fits_cannot(case, archive, bucket, tmp_pat
     assert bucket.meta["staging/1k/rhef_lasco_c3_1k.png"]["src_url"] == passthrough.SOURCES["lasco_c3"]
 
 
-def test_production_stays_on_the_jpeg_until_switched_on():
-    assert NrtSettings.from_env({}).lasco_fits is False
+def test_rhef_replaces_the_jpeg_unless_switched_off():
+    assert NrtSettings().lasco_fits is NrtSettings.from_env({}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_PREFIX": "staging/"}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_LASCO_FITS": "1"}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_PREFIX": "staging/", "SUNBACK_LASCO_FITS": "0"}).lasco_fits is False
@@ -379,4 +386,4 @@ def test_production_stays_on_the_jpeg_until_switched_on():
 
 def test_nothing_is_fetched_while_off(monkeypatch, tmp_path):
     monkeypatch.setattr(lasco_fits, "_get", lambda *a: pytest.fail("fetched while off"))
-    assert lasco_stills.publish_lasco_fits(str(tmp_path), NrtSettings()) == []
+    assert lasco_stills.publish_lasco_fits(str(tmp_path), NrtSettings(lasco_fits=False)) == []
