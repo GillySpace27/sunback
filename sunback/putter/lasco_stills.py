@@ -2,7 +2,8 @@
 
 It writes the same keys as the JPEG route (``1k/rhef_lasco_c2_1k.png`` and so on) and returns the
 ids it took care of; `passthrough.publish_passthrough` serves the mission's JPEG for every other
-id, so a missing, old or broken FITS falls back by itself. ``SUNBACK_LASCO_FITS=0`` turns it off.
+id, so a missing, old or broken FITS falls back by itself. On under a staging prefix; in production
+off until a staging run has been read, then on through ``SUNBACK_LASCO_FITS`` (settings.py).
 
 The background is the lowest daily median over two weeks. Each day's median is kept in the bucket
 under ``cal/``, so NASA's archive is asked for a few frames of one new day, not for two weeks again.

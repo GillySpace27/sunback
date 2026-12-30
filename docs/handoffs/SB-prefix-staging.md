@@ -30,8 +30,10 @@ gh run list --workflow GitCloudRunHourly.yml --branch <branch> --limit 3
   before any download or upload (`test_workflow_prefix.py`).
 - A dispatch always runs the reducer (the gate only skips scheduled runs).
 - `--ref <branch>` runs that branch's code and workflow file, so the branch must
-  contain this change. Whether the AWS role's trust policy accepts a non-master ref
-  is UNCHECKED; if "Configure AWS credentials" fails, that is the first suspect.
+  contain this change. The AWS role refuses a branch other than master (measured 2026-12-30,
+  run 52712159080: "Not authorized to perform sts:AssumeRoleWithWebIdentity", nothing written).
+  The run of 2026-10-18 on master worked. So use `--ref master`, with new code merged but off in
+  production, unless Gilly widens the role's trust policy.
 
 ## What to expect
 

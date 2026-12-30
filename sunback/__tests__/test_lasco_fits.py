@@ -377,8 +377,8 @@ def test_the_jpeg_takes_over_when_the_fits_cannot(case, archive, bucket, tmp_pat
     assert bucket.meta["staging/1k/rhef_lasco_c3_1k.png"]["src_url"] == passthrough.SOURCES["lasco_c3"]
 
 
-def test_rhef_replaces_the_jpeg_unless_switched_off():
-    assert NrtSettings().lasco_fits is NrtSettings.from_env({}).lasco_fits is True
+def test_production_stays_on_the_jpeg_until_switched_on():
+    assert NrtSettings().lasco_fits is NrtSettings.from_env({}).lasco_fits is False
     assert NrtSettings.from_env({"SUNBACK_PREFIX": "staging/"}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_LASCO_FITS": "1"}).lasco_fits is True
     assert NrtSettings.from_env({"SUNBACK_PREFIX": "staging/", "SUNBACK_LASCO_FITS": "0"}).lasco_fits is False
