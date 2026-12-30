@@ -1,8 +1,9 @@
 """Agency-rendered NRT stills served as they come (Phase 1 of the NRT coronagraph scope, 2026-12-15).
 
 Each source below is a "latest" JPEG that its mission team renders and refreshes.
-No RHEF or any other filter is applied: these are pass-through products, and the
-credit line in manifest.py CREDITS names the source. Each run downloads every
+No RHEF or any other filter is applied to them, and the credit line in manifest.py
+PASSTHROUGH names the source. LASCO C2 and C3 are drawn from FITS with RHEF first
+(lasco_stills.py); their JPEG here is the backup for when that cannot be done. Each run downloads every
 source, and uploads 1k/rhef_<id>_1k.png (the Lambda trigger) and the thumb only
 when the source's ETag differs from the one stored on the current 1k still, so
 an unchanged source never adds a duplicate frame to the 4-day queue.
@@ -61,13 +62,17 @@ def publish_passthrough(work_dir, settings=None):
     written = []
     try:
         from sunback.putter.AwsPutter import get_s3_client, upload_public
+        from sunback.putter.lasco_stills import publish_lasco_fits
         from sunback.putter.serve_keys import s3_img_key, s3_thumb_key
         from sunback.settings import NrtSettings
 
         settings = settings if settings is not None else NrtSettings.from_env()
         os.makedirs(work_dir, exist_ok=True)
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        from_fits = publish_lasco_fits(work_dir, settings)  # RHEF; the JPEG below is their backup
         for product_id, url in SOURCES.items():
+            if product_id in from_fits:
+                continue
             try:
                 jpg = os.path.join(work_dir, f"{product_id}.jpg")
                 etag, modified = _fetch(url, jpg)

@@ -39,18 +39,21 @@ strings without leading zeros.
 | `1700` | AIA 1700 Å (UV) | AIA single channel |
 | `composite_uv` | Composite (1700/1600/304) | composite |
 | `dem` | Temperature map (DEM) | isothermal temperature map |
-| `lasco_c2` | LASCO C2 coronagraph | pass-through (SOHO/LASCO quick-look JPEG) |
-| `lasco_c3` | LASCO C3 coronagraph | pass-through (SOHO/LASCO quick-look JPEG) |
+| `lasco_c2` | LASCO C2 coronagraph | SOHO/LASCO level 0.5 FITS with RHEF; the quick-look JPEG as backup |
+| `lasco_c3` | LASCO C3 coronagraph | SOHO/LASCO level 0.5 FITS with RHEF; the quick-look JPEG as backup |
 | `ccor1` | CCOR-1 coronagraph | pass-through (NOAA SWPC quick-look JPEG) |
 | `hmi_ic` | HMI continuum | pass-through (NASA/SDO latest JPEG) |
 | `hmi_b` | HMI magnetogram | pass-through (NASA/SDO latest JPEG) |
 
 `manifest.AIA_IDS` lists the nine single-channel ids. Every AIA-derived image is
-RHEF processed: a visualization, not a calibrated radiance. The pass-through ids
-(`manifest.PASSTHROUGH`, written by `sunback/putter/passthrough.py`) are the
-mission teams' own quick-look JPEGs, unfiltered and unintegrated: their
-fragments carry `integration` `{"frames": 1, "method": "none"}` and their own
-`credit`.
+RHEF processed: a visualization, not a calibrated radiance. So are `lasco_c2` and
+`lasco_c3`, drawn from one frame over a background (`sunback/putter/lasco_stills.py`),
+solar north up; when no FITS under 6 hours old can be used they are the mission's
+JPEG for that run. A still from FITS has a `src_etag` ending in `.fts` and its
+exposure time in `obs_start` and `obs_end` (user metadata). The other ids in
+`manifest.PASSTHROUGH` (`sunback/putter/passthrough.py`) are the mission teams' own
+quick-look JPEGs, unfiltered. All of `PASSTHROUGH` is unintegrated: the fragments
+carry `integration` `{"frames": 1, "method": "none"}` and their own `credit`.
 
 ## Fixed keys (rewritten in place)
 
@@ -68,6 +71,7 @@ fragments carry `integration` `{"frames": 1, "method": "none"}` and their own
 | `lab/filter_<name>_171.png` | `run_filter_lab.py`, at most once a day from the reducer workflow | `image/png` | `no-cache` | SB-16 Filter Lab tiles, `<name>` one of `rhef`, `upsilon`, `nrgf`, `fnrgf`, `msgn`, `wow`; a filter that fails has no tile | gilly.space lab (Website handoff) |
 | `lab/filter_lab.json` | `run_filter_lab.py` | `application/json` | `no-cache` | `{"generated", "source", "sunkit_image_version", "display", "note", "tiles": [{"name", "key", "function", "params"}], "skipped": [{"name", "error"}]}` | gilly.space lab, the workflow's once-a-day gate |
 | `fits/aia_<id>_latest.fits.gz` | reducer (`fits_handoff.publish_integrated_fits`, after the runner) | `application/gzip` | `no-cache` | SB-17, AIA singles only: gzipped FITS, empty primary plus the integrated frame (before any filter) with its full header (`T_REC`, `TINT_*`, WCS). Latest only, rewritten in place each run; no versioned copy. Not under `1k/` | gilly.space Download FITS and Open in HelioFITS Studio buttons (Website handoff) |
+| `cal/<id>_background.fits.gz`, `cal/<id>_days.fits.gz` | reducer (`lasco_stills`), about once a day | `application/gzip` | `no-cache` | `lasco_c2` and `lasco_c3` only: the lowest daily median over up to 14 days, and the daily medians it comes from (one plane a day, named in `DAYS`). int16 in the unit `BUNIT` gives, -1 for no data, detector orientation. The reducer's own working files. Not under `1k/` | the reducer |
 | `overlay/grid_1k.png` | reducer (`grid_overlay.publish_grid_overlay`, after the runner) | `image/png` | `no-cache` | SB-15: transparent RGBA, the same pixel size as the 1k stills; Stonyhurst grid every 15 degrees and the limb, drawn from the integrated 171 FITS's WCS. Lines up with the AIA singles whose geometry matches 171 (the reducer logs any wave that does not). Not under `1k/`, so it never fires the Lambda | gilly.space Grid toggle (Website handoff, not built yet) |
 | `manifest/overlay.json` | reducer, with the overlay | `application/json` | `no-cache` | `{"key": "overlay/grid_1k.png", "updated": ISO UTC upload time, "source_id": "171"}`; the Lambda copies it into the index as `overlay_grid` | the Lambda (`INDEX_EXTRA_KEYS`) |
 
