@@ -5,6 +5,7 @@
   "GRID_CADENCE_S": "1200",
   "INTEGRATION_FRAMES": "5",
   "INTEGRATION_METHOD": "median",
+  "JOINED_MOVIE": "off",
   "PRUNE_WINDOW_S": "349200",
   "SUN_BUCKET": "the-sun-now",
   "VIDEO_FPS": "18",

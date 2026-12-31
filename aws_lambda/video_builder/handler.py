@@ -10,6 +10,8 @@ Per invocation (one product):
   3. download the queue, ffmpeg -> video/rhef_<prod>_1k.mp4 at FPS
   4. upload the video and write manifest/<prod>.json
   5. rebuild manifest/index.json from every fragment
+  6. (off unless JOINED_MOVIE is "staging" or "on") on one 171 trigger after the AIA movies were
+     rebuilt, put the nine of them side by side in one movie (_build_joined)
 
 Every video and still also gets an immutable copy under v/<prod>/<stamp>, named
 by the newest frame it contains. Those never change once written, so a CDN can
@@ -30,6 +32,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from .frame_queue import (
+    align_movies,
     build_grid_sequence,
     frame_key_for,
     select_stale_frames,
@@ -37,18 +40,26 @@ from .frame_queue import (
 from .manifest import (
     IMMUTABLE,
     INDEX_EXTRA_KEYS,
+    JOINED_COLS,
+    JOINED_IDS,
+    JOINED_KEY,
+    JOINED_MANIFEST_KEY,
+    JOINED_TILE,
     PASSTHROUGH,
     credit_for,
     source_for,
     AIA_IDS,
     INDEX_KEY,
     PRODUCTS,
+    STAGING_PREFIX,
     STATUS_KEY,
     build_index,
+    build_joined_manifest,
     build_manifest_fragment,
     build_status,
     compact_stamp,
     fits_key,
+    joined_versioned_key,
     manifest_key,
     product_from_1k_key,
     raw1k_key,
@@ -71,6 +82,12 @@ PRUNE_WINDOW_S = int(os.environ.get("PRUNE_WINDOW_S", str(97 * 3600)))  # keep ~
 BUILD_THROTTLE_S = int(os.environ.get("BUILD_THROTTLE_S", "7200"))  # 2 h
 FFMPEG = os.environ.get("FFMPEG_PATH", "/opt/bin/ffmpeg")  # from the ffmpeg layer
 X264_PRESET = os.environ.get("X264_PRESET", "veryfast")  # was implicit 'medium'
+# The joined movie of the nine AIA channels: "off" does nothing (the default), "staging" reads the
+# public movies and writes only under staging/, "on" writes the public keys.
+JOINED_MOVIE = os.environ.get("JOINED_MOVIE", "off")
+JOINED_CRF = 30             # about 16 MB for 4 days (measured 2026-12-31)
+JOINED_NEEDS_S = 240        # do not start with less of the invocation left than this
+JOINED_TRY_FOR_S = 3600     # stop trying this long after 171 was rebuilt, so a failure costs 3 tries at most
 # ----------------------------------------------------------------------------
 
 s3 = boto3.client("s3")
@@ -180,6 +197,83 @@ def _build_video(product, frame_keys, workdir, integration=None, stamp=None):
     return out_path, len(local_of)
 
 
+def _slots_in(path):
+    """Slots in a movie, from the duration ffmpeg prints (one frame a slot, as readers count them)."""
+    out = subprocess.run([FFMPEG, "-hide_banner", "-i", path], capture_output=True, text=True).stderr
+    m = re.search(r"Duration: (\d+):(\d+):(\d+(?:\.\d+)?)", out)
+    if not m:
+        raise RuntimeError(f"no duration in {os.path.basename(path)}")
+    return round((int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])) * FPS)
+
+
+def _joined_args(paths, first, n, out_path):
+    """ffmpeg arguments: the same n slots of every movie, tiled, black outside each tile's circle.
+
+    The circle takes out the clock and settings printed in the stills' corners. A key frame
+    every second and no B-frames keep a scrubber quick.
+    """
+    t, cols = JOINED_TILE, JOINED_COLS
+    side = f"{t * cols}x{t * -(-len(paths) // cols)}"
+    tiles = "".join(f"[{i}:v]trim=start_frame={a}:end_frame={a + n},setpts=PTS-STARTPTS,scale={t}:{t}:flags=area[t{i}];"
+                    for i, a in enumerate(first))
+    layout = "|".join(f"{(i % cols) * t}_{(i // cols) * t}" for i in range(len(paths)))
+    mask = (f"color=black:s={side}:r={FPS}:d={1 / FPS:.4f},format=yuva420p,"
+            f"geq=lum=16:cb=128:cr=128:a='if(gt(hypot(mod(X,{t})-{t / 2 - .5},mod(Y,{t})-{t / 2 - .5}),{t / 2 - .5}),255,0)'")
+    graph = (tiles + "".join(f"[t{i}]" for i in range(len(paths))) + f"xstack=inputs={len(paths)}:layout={layout}[x];"
+             f"[x][{len(paths)}:v]overlay=eof_action=repeat:format=yuv420,"
+             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[v]")
+    inputs = [arg for p in paths for arg in ("-i", p)]
+    return [FFMPEG, "-y", *inputs, "-f", "lavfi", "-i", mask, "-filter_complex", graph, "-map", "[v]",
+            "-frames:v", str(n), "-r", str(FPS), "-c:v", "libx264", "-preset", X264_PRESET, "-crf", str(JOINED_CRF),
+            "-g", str(FPS), "-bf", "0", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709",
+            "-movflags", "+faststart", "-metadata", "description=" + credit_for(JOINED_IDS[0]), out_path]
+
+
+def _build_joined(prefix="", left_s=None):
+    """Put the nine AIA movies side by side when all have moved on. Returns the new stamp, or None.
+
+    Reads each movie's immutable copy, so a rebuild part way through changes nothing. The movie
+    ends at the oldest of the nine newest frames; channels rebuilt at different moments are
+    lined up by time, so a late channel makes the movie end earlier, never out of step.
+    """
+    if JOINED_MOVIE not in ("staging", "on"):
+        return None
+    out = STAGING_PREFIX if JOINED_MOVIE == "staging" else prefix
+    stamps = [_last_build(p, prefix)[1] for p in JOINED_IDS]
+    if not all(stamps):
+        return None
+    through = min(stamps)
+    try:
+        done = s3.head_object(Bucket=BUCKET, Key=out + JOINED_KEY).get("Metadata", {}).get("through", "")
+    except ClientError:
+        done = ""
+    if through <= done:
+        return None          # some channel is still to be rebuilt this round
+    if left_s and left_s() < JOINED_NEEDS_S:
+        print(f"joined movie: {left_s():.0f} s left, not started")
+        return None
+    with tempfile.TemporaryDirectory() as workdir:
+        paths = []
+        for product, stamp in zip(JOINED_IDS, stamps):
+            paths.append(os.path.join(workdir, product + ".mp4"))
+            s3.download_file(BUCKET, prefix + versioned_video_key(product, stamp), paths[-1])
+        first, n = align_movies([(s, _slots_in(p)) for s, p in zip(stamps, paths)], GRID_CADENCE_S)
+        if n < 2:
+            print("joined movie: the nine movies share no stretch of time")
+            return None
+        path = os.path.join(workdir, "joined.mp4")
+        subprocess.run(_joined_args(paths, first, n, path), check=True, capture_output=True,
+                       timeout=max(1, left_s() - 20) if left_s else None)
+        args = {"ACL": "public-read", "ContentType": "video/mp4", "ContentDisposition": "inline"}
+        s3.upload_file(path, BUCKET, out + joined_versioned_key(through),
+                       ExtraArgs={**args, "CacheControl": IMMUTABLE})
+        s3.upload_file(path, BUCKET, out + JOINED_KEY, ExtraArgs={**args, "Metadata": {"through": through}})
+        doc = build_joined_manifest(_iso(through), n, FPS, GRID_CADENCE_S, os.path.getsize(path))
+    s3.put_object(Bucket=BUCKET, Key=out + JOINED_MANIFEST_KEY, Body=json.dumps(doc).encode("utf-8"),
+                  ACL="public-read", ContentType="application/json", CacheControl="no-cache")
+    return through
+
+
 def _last_build(product, prefix=""):
     """(age in seconds, newest-frame stamp) of the current video, or (None, None).
 
@@ -256,7 +350,7 @@ def _write_index(prefix=""):
     )
 
 
-def _process_one(product, trigger_key, obstime, prefix="", meta=None):
+def _process_one(product, trigger_key, obstime, prefix="", meta=None, left_s=None):
     # 1. add the new still to the queue (prefix is "" in production, "staging/" on a staging invoke)
     new_frame_key = prefix + frame_key_for(product, obstime)
     s3.copy_object(
@@ -333,6 +427,15 @@ def _process_one(product, trigger_key, obstime, prefix="", meta=None):
         CacheControl="no-cache",
     )
     _write_index(prefix)
+
+    # 6. the joined movie. One product asks for it, so two invocations never build it at once, and
+    #    only on a trigger that did not rebuild 171, so the encode has the whole invocation. It is
+    #    an extra: a failure is logged and leaves the last joined movie and this product untouched.
+    if product == "171" and age is not None and age < min(BUILD_THROTTLE_S, JOINED_TRY_FOR_S):
+        try:
+            _build_joined(prefix, left_s)
+        except Exception as exc:
+            print(f"joined movie failed: {exc!r}")
     return fragment
 
 
@@ -365,6 +468,7 @@ def handler(event, context):
     """
     results = []
     failed = []
+    left_s = (lambda: context.get_remaining_time_in_millis() / 1000) if context else None
     for record in event.get("Records", []):
         key = record.get("s3", {}).get("object", {}).get("key", "")
         try:
@@ -374,7 +478,7 @@ def handler(event, context):
                 continue  # not a 1k still we care about
             event_time = record.get("eventTime", "")
             obstime, meta = _obstime_for(BUCKET, key, event_time)
-            results.append(_process_one(product, key, obstime, prefix, meta))
+            results.append(_process_one(product, key, obstime, prefix, meta, left_s))
         except Exception as exc:  # isolate: log the key, keep going
             print(f"record failed: {key}: {exc!r}")
             failed.append(key)

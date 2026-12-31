@@ -11,7 +11,7 @@ import re
 VB = pathlib.Path(__file__).resolve().parents[2] / "aws_lambda" / "video_builder"
 EXPECTED = {"SUN_BUCKET", "VIDEO_FPS", "FRAME_WINDOW", "GRID_CADENCE_S", "PRUNE_WINDOW_S",
             "BUILD_THROTTLE_S", "FFMPEG_PATH", "X264_PRESET", "INTEGRATION_FRAMES",
-            "INTEGRATION_METHOD"}
+            "INTEGRATION_METHOD", "JOINED_MOVIE"}
 
 
 def env_names_read(source):

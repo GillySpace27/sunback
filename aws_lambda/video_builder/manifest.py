@@ -46,6 +46,30 @@ _LABELS = {p["id"]: p["label"] for p in PRODUCTS}
 AIA_IDS = ("171", "193", "211", "304", "335", "94", "131", "1600", "1700")
 
 
+# The joined movie: the nine AIA singles side by side in one file, three tiles a row, from the
+# cooler to the hotter channels (CHANNEL_ORDER in gilly.space's assets/sun.js). One video keeps
+# every channel on the same moment and is far smaller than nine. A reader takes the order, the
+# tile size and the slot count from manifest/joined.json, never from here.
+JOINED_IDS = ("1700", "304", "1600", "131", "171", "193", "211", "335", "94")
+JOINED_COLS = 3
+JOINED_TILE = 512
+JOINED_KEY = f"video/aia_joined_{JOINED_TILE}.mp4"
+JOINED_MANIFEST_KEY = "manifest/joined.json"
+
+
+def joined_versioned_key(through):
+    return f"v/joined/{through}.mp4"
+
+
+def build_joined_manifest(through, slots, fps, cadence_s, size_bytes):
+    """manifest/joined.json. ``through`` is the ISO time of the last slot; slot k is
+    (slots - 1 - k) * cadence_s before it, to within half a step."""
+    return {"video": JOINED_KEY, "video_v": joined_versioned_key(compact_stamp(through)),
+            "through": through, "slots": slots, "fps": fps, "cadence_s": cadence_s,
+            "ids": list(JOINED_IDS), "cols": JOINED_COLS, "tile": JOINED_TILE,
+            "bytes": size_bytes, "credit": CREDIT}
+
+
 def img1k_key(product_id):
     return f"1k/rhef_{product_id}_1k.png"
 
