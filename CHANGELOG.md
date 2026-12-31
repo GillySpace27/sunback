@@ -6,6 +6,9 @@ reconstructed by SB-12 from git tags, tag commit subjects and PyPI upload dates
 
 ## Unreleased
 
+- Video builder: can put the nine AIA movies side by side in one movie
+  (`video/aia_joined_512.mp4`, `manifest/joined.json`) for the sun pizza on gilly.space. Off
+  until Gilly sets `JOINED_MOVIE` on the live Lambda (aws_lambda/video_builder/README.md).
 - LASCO C2 and C3 stills come from level 0.5 FITS with RHEF (`sunback/putter/lasco_stills.py`)
   in place of the mission's JPEG, which stays as the backup (Gilly's decision, 2026-12-30).
   The background is the lowest daily median over 14 days. Tried in the staging run of

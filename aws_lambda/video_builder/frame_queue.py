@@ -56,6 +56,21 @@ def select_stale_frames(keys, window_s):
     return [k for dt, k in items if dt < cutoff]
 
 
+def align_movies(movies, cadence_s=1200):
+    """Which slots of several movies show the same stretch of time.
+
+    ``movies`` is [(newest-frame stamp, slot count)]; each movie is one slot per ``cadence_s``
+    ending at its stamp (``build_grid_sequence``). Returns ``([first slot of each], n)``: slot
+    ``first[i] + k`` of every movie is the same moment to within half a step, for k in 0..n-1,
+    and the last one is the oldest of the stamps. n is 0 when they share no slot.
+    """
+    ends = [datetime.strptime(stamp, "%Y%m%dT%H%M%S") for stamp, _ in movies]
+    end = min(ends)
+    after = [round((e - end).total_seconds() / cadence_s) for e in ends]   # slots past the shared end
+    n = max(0, min(slots - late for (_, slots), late in zip(movies, after)))
+    return [slots - late - n for (_, slots), late in zip(movies, after)], n
+
+
 def build_grid_sequence(frame_keys, cadence_s=1200, max_slots=288):
     """Snap frames onto a uniform time grid for a steady-cadence video.
 

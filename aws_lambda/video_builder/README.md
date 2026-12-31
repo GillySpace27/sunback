@@ -98,6 +98,28 @@ Nothing is backfilled: the queue holds about 49 h at the switch, so each movie g
 from 2 to 4 days over the next two days. Going back to 48 h is the same command with
 the old two values; the next trigger then prunes the older frames.
 
+### The joined movie (`JOINED_MOVIE`)
+
+Puts the nine AIA movies side by side in one file for the sun pizza on gilly.space
+(keys and fields: CONTRACT.md, "The joined movie"). Off unless the environment says so:
+
+- `off` (the default): nothing changes.
+- `staging`: reads the public movies, writes only `staging/video/aia_joined_512.mp4`,
+  `staging/v/joined/<stamp>.mp4` and `staging/manifest/joined.json`.
+- `on`: writes the public keys.
+
+It runs at the end of a `171` trigger that did not rebuild 171, so about 20 minutes after
+the nine are rebuilt, and only while less than an hour has passed since then. A failure is
+printed as `joined movie failed` and changes nothing else.
+
+Time and memory, measured 2026-12-31 on the real movies on a 4-core machine (ffmpeg 6.1.1): 71 s
+of processor time, 669 MB of memory, 410 MB of downloads in `/tmp`. At 1024 MB a Lambda has a
+little over half a processor, so about 125 s of the 300 s limit (estimated), with little memory
+to spare. Raise the memory to 2048 MB in the command that turns it on.
+
+To turn it on, Gilly edits `JOINED_MOVIE` in `lambda_env.json`, deploys the code, then runs the
+`update-function-configuration` command above with `--memory-size 2048` added.
+
 The ffmpeg layer is pinned by `layer/ffmpeg.lock` (sha256 of the binary):
 `python aws_lambda/video_builder/layer/build_layer.py --verify-only`.
 

@@ -217,9 +217,10 @@ AUDITED = {
     # the package and not on the run_server_github path (test_run_server_github_path_has_one_s3_writer).
     "sunback/movie/lambda_function_movie.py": {"upload_file": 4, "boto3": 1},
     # The video Lambda: runs in AWS on a 1k/ trigger, writes under the trigger key's prefix.
-    # Covered by test_handler_isolation.py (staging keys stay under staging/).
-    "aws_lambda/video_builder/handler.py": {"put_object": 3, "copy_object": 2, "delete_object": 1,
-                                            "upload_file": 2, "boto3": 1},
+    # Covered by test_handler_isolation.py (staging keys stay under staging/) and, for the joined
+    # movie's three writes, by test_joined_movie.py (JOINED_MOVIE=staging writes only there).
+    "aws_lambda/video_builder/handler.py": {"put_object": 4, "copy_object": 2, "delete_object": 1,
+                                            "upload_file": 4, "boto3": 1},
     # Manual deploy tools Gilly runs on his Mac against his account (AGENTS.md: never run by agents).
     "aws_lambda/video_builder/deploy.py": {"put_object": 1, "put_bucket_notification_configuration": 1,
                                            "boto3": 1},

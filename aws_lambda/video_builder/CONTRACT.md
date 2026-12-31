@@ -64,6 +64,8 @@ carry `integration` `{"frames": 1, "method": "none"}` and their own `credit`.
 | `video/rhef_<id>_1k.mp4` | Lambda | `video/mp4` | none | 4-day timelapse; user metadata `through` (compact stamp of the newest frame) | landing page, Heliogram 0.6 and older |
 | `video/rhef_tscan.mp4` | reducer | `video/mp4` | none | DEM temperature scan, not a timelapse | landing page (`dem` card) |
 | `manifest/<id>.json` | Lambda | `application/json` | `no-cache` | one fragment, schema below | landing page, Heliogram fallback |
+| `video/aia_joined_512.mp4` | Lambda, only while `JOINED_MOVIE` is `on` | `video/mp4` | none | the nine AIA singles side by side; user metadata `through`. See "The joined movie" | none yet (gilly.space sun pizza, draft) |
+| `manifest/joined.json` | Lambda, with the joined movie | `application/json` | `no-cache` | schema under "The joined movie" | none yet (gilly.space sun pizza, draft) |
 | `manifest/index.json` | Lambda | `application/json` | `public, max-age=300` | every fragment, schema below | Heliogram 0.7+, R2 mirror |
 | `image_times.txt` | reducer | `text/plain` | none | `T_REC` of the integrated frame, UTC without a zone suffix | landing page, hourly gate |
 | `image_times_readable.txt` | reducer | `text/plain` | none | no known reader, kept on purpose: still uploaded (decision Q25, Gilly, 2026-10-02; see below) | none known |
@@ -87,6 +89,7 @@ it, as Heliogram's `SolarTime.slots(duration:)` does.
 |---|---|---|---|
 | `v/<id>/<stamp>.mp4` | Lambda | `public, max-age=31536000, immutable` | Heliogram 0.7+, R2 mirror |
 | `v/<id>/<stamp>.png` | Lambda | `public, max-age=31536000, immutable` | Heliogram 0.7+, R2 mirror |
+| `v/joined/<stamp>.mp4` | Lambda, only while `JOINED_MOVIE` is `on` | `public, max-age=31536000, immutable` | none yet (gilly.space sun pizza, draft) |
 
 `<stamp>` is `YYYYMMDDTHHMMSS` (UTC) of the newest frame the object contains.
 Per Heliogram's `infra/IMAGERY.md`, a lifecycle rule removes `v/` objects after
@@ -138,6 +141,26 @@ Built by `build_manifest_fragment`, checked by `validate_fragment`
 | `overlay_grid` | object, optional | SB-15: the body of `manifest/overlay.json` (`key`, `updated`, `source_id`); absent until the reducer has published an overlay and a Lambda with this field is deployed |
 
 `INDEX_OPTIONAL` in `manifest.py` lists added top-level fields.
+
+## The joined movie (`manifest/joined.json`)
+
+One movie holding the nine AIA singles in a grid, so a page can show several channels of the
+same moment from one video (16 MB instead of 410 MB for the nine, measured 2026-12-31). It is not a
+product: it has no still, no card and no entry in the index or `status.json`. A reader takes
+everything below from the file and assumes none of it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `video`, `video_v` | string | the fixed key and the immutable copy |
+| `through` | string | ISO UTC time of the last slot: the oldest of the nine movies' newest frames |
+| `slots`, `fps`, `cadence_s` | integer | video frames, frames a second, seconds between slots. Slot `k` is `(slots - 1 - k) * cadence_s` before `through`, to within half a step |
+| `ids` | array of strings | the product id of each tile, left to right, then down |
+| `cols`, `tile` | integer | tiles in a row, and a tile's width and height in pixels |
+| `bytes` | integer | size of the movie |
+| `credit` | string | the credit line |
+
+Each tile is the 1k movie at half size. Outside the circle that touches the tile's edges it is
+black, which also removes the clock printed in the stills' corners.
 
 ## Kept: `image_times_readable.txt`
 
